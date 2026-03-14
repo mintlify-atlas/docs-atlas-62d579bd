@@ -1,0 +1,80 @@
+{
+  "projectType": "general",
+  "projectName": "Neodymium VM",
+  "projectDescription": "An open-source 8-bit virtual machine with CPU emulation, 64KB RAM, stack, and virtual screen.",
+  "theme": "aspen",
+  "primaryColor": "#94cb04",
+  "lightColor": "#545454",
+  "darkColor": null,
+  "navigation": {
+    "groups": [
+      {
+        "group": "Getting Started",
+        "pages": [
+          "introduction",
+          "installation",
+          "quickstart"
+        ]
+      },
+      {
+        "group": "Architecture",
+        "pages": [
+          "architecture/overview",
+          "architecture/cpu",
+          "architecture/memory",
+          "architecture/stack",
+          "architecture/screen"
+        ]
+      },
+      {
+        "group": "Instruction Set",
+        "pages": [
+          "instructions/overview",
+          "instructions/data-operations",
+          "instructions/control-flow",
+          "instructions/arithmetic",
+          "instructions/stack-operations",
+          "instructions/memory-operations"
+        ]
+      },
+      {
+        "group": "Development",
+        "pages": [
+          "development/writing-programs",
+          "development/binary-format",
+          "development/examples"
+        ]
+      },
+      {
+        "group": "Reference",
+        "pages": [
+          "reference/opcodes",
+          "reference/registers",
+          "reference/memory-map",
+          "reference/flags"
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "8-bit CPU with 8 general-purpose registers",
+    "64KB addressable RAM with memory-mapped screen",
+    "256-byte hardware stack with CALL/RET support",
+    "16x16 pixel virtual screen with GLFW rendering",
+    "50+ instruction opcodes including arithmetic, logic, and control flow",
+    "Fast inverse square root implementation (Quake III algorithm)"
+  ],
+  "publicApiSurface": [
+    "MOV - Move data between registers and memory",
+    "NOT, AND - Bitwise operations",
+    "JMP, JZ, JNZ, JU, JNU, JO, JNO - Conditional and unconditional jumps",
+    "PUSH, POP - Stack operations",
+    "CALL, RET - Function call support",
+    "ADD, SUB, INC, DEC - Basic arithmetic",
+    "MUL, DIV, MOD - Extended arithmetic",
+    "PWR, SQRT, FSQRT - Advanced math operations",
+    "STORE - Memory write operations",
+    "HALT - Program termination with exit codes",
+    "CMP - Compare values and update flags"
+  ]
+}
