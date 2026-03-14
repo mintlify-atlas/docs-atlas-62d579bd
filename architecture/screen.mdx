@@ -1,0 +1,389 @@
+---
+title: 'Screen Architecture'
+description: 'Understanding the Neodymium VM display system'
+---
+
+## Overview
+
+Neodymium VM features a 16x16 pixel RGB display rendered using GLFW and OpenGL. The screen is memory-mapped at address `0xA000`, allowing programs to draw graphics by writing directly to RAM.
+
+## Screen Specifications
+
+<ParamField path="Resolution" type="16x16 pixels">
+Native resolution of the virtual display
+</ParamField>
+
+<ParamField path="Color Depth" type="24-bit RGB">
+Each pixel uses 3 bytes (red, green, blue)
+</ParamField>
+
+<ParamField path="Framebuffer Size" type="768 bytes">
+16 × 16 × 3 = 768 bytes of video memory
+</ParamField>
+
+<ParamField path="Window Size" type="512x512 pixels">
+Display window with 32x zoom factor
+</ParamField>
+
+## Memory-Mapped Framebuffer
+
+The screen framebuffer is located at address `0xA000`:
+
+```cpp
+#define SCREEN_ADDRESS  0xa000
+```
+
+From `src/modules/cpu.cpp:11`. The screen is initialized with a pointer to this RAM location:
+
+```cpp
+CPU::CPU()
+: ram(RAM()), 
+  // ...
+  screen(Screen(&(ram.memory[SCREEN_ADDRESS])))
+{
+    // ...
+}
+```
+
+From `src/modules/cpu.cpp:33-37`.
+
+## Screen Structure
+
+The Screen struct is defined in `src/modules/screen.h:10-19`:
+
+```cpp
+struct Screen {
+    private:
+    bytes framebuffer;
+    GLFWwindow* window;
+
+    public:
+    Screen(byte* addr_ptr);
+    void tick();
+    void terminate();
+};
+```
+
+### Member Variables
+
+<ParamField path="framebuffer" type="bytes">
+Pointer to the framebuffer in RAM (at address 0xA000)
+</ParamField>
+
+<ParamField path="window" type="GLFWwindow*">
+GLFW window handle for rendering
+</ParamField>
+
+## Display Constants
+
+Defined in `src/modules/screen.h:5-8`:
+
+```cpp
+#define HEIGHT  16
+#define WIDTH   16
+// Zoom size, calculated by 512/HEIGHT (just when HEIGHT == WIDTH)
+#define ZOOM    32
+```
+
+The zoom factor of 32 scales the 16x16 pixel display to a 512x512 window.
+
+## Initialization
+
+The screen is initialized when the CPU starts:
+
+```cpp
+Screen::Screen(byte* addr_ptr) 
+{
+    framebuffer = addr_ptr;
+
+    if (!glfwInit()) 
+    {
+        glfwTerminate();
+        raise(Errors::SIGABRT);
+    }
+
+    window = glfwCreateWindow(
+        WIDTH * ZOOM,
+        HEIGHT * ZOOM,
+        "Neodymium vScreen",
+        NULL,
+        NULL
+    );
+
+    if (!window) 
+    {
+        glfwTerminate();
+        raise(Errors::SIGABRT);
+    }
+
+    glfwMakeContextCurrent(window);
+};
+```
+
+From `src/modules/screen.cpp:4-29`.
+
+### Initialization Steps
+
+1. Store the framebuffer pointer
+2. Initialize GLFW library
+3. Create a 512x512 window titled "Neodymium vScreen"
+4. Set the window as the current OpenGL context
+
+<Warning>
+If GLFW initialization or window creation fails, the VM aborts with `SIGABRT`. The screen is essential for VM operation.
+</Warning>
+
+## Rendering
+
+The screen is updated on every CPU tick through the `tick()` method:
+
+```cpp
+void Screen::tick()
+{
+    if(glfwWindowShouldClose(window))
+    { 
+        glfwTerminate(); 
+        raise(Errors::SIGKILL);
+    }
+
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    glPixelZoom(ZOOM, ZOOM);
+    glRasterPos2i(0, 0);
+
+    glDrawPixels(
+        WIDTH,
+        HEIGHT,
+        GL_RGB,
+        GL_UNSIGNED_BYTE,
+        framebuffer
+    );
+
+    glfwSwapBuffers(window);
+    glfwPollEvents();
+};
+```
+
+From `src/modules/screen.cpp:31-54`.
+
+### Rendering Pipeline
+
+1. **Check for window close**: If user closes window, VM terminates with `SIGKILL`
+2. **Clear screen**: Clear the color buffer
+3. **Set zoom**: Scale pixels by 32x
+4. **Set position**: Start drawing at (0, 0)
+5. **Draw pixels**: Render the framebuffer as RGB data
+6. **Swap buffers**: Display the rendered frame
+7. **Poll events**: Process window events
+
+<Note>
+The screen renders **every tick**. Since the CPU executes one instruction per tick, rendering happens after each instruction. This ties graphics updates directly to program execution speed.
+</Note>
+
+## Framebuffer Format
+
+The framebuffer uses packed RGB format:
+
+```cpp
+glDrawPixels(
+    WIDTH,
+    HEIGHT,
+    GL_RGB,
+    GL_UNSIGNED_BYTE,
+    framebuffer
+);
+```
+
+Each pixel consists of 3 consecutive bytes:
+
+| Byte Offset | Component | Value Range |
+|-------------|-----------|-------------|
+| 0 | Red | 0-255 |
+| 1 | Green | 0-255 |
+| 2 | Blue | 0-255 |
+
+### Pixel Addressing
+
+To calculate the address of pixel `(x, y)`:
+
+```
+address = 0xA000 + (y * WIDTH * 3) + (x * 3)
+```
+
+Example: Pixel at (5, 3):
+```
+address = 0xA000 + (3 * 16 * 3) + (5 * 3)
+        = 0xA000 + 144 + 15
+        = 0xA000 + 159
+        = 0xA09F
+```
+
+- Red component: `0xA09F`
+- Green component: `0xA0A0`
+- Blue component: `0xA0A1`
+
+## Drawing Examples
+
+### Set a Single Pixel
+
+```cpp
+// Set pixel (0, 0) to red (255, 0, 0)
+STORE [0xA000], #255    ; Red = 255
+STORE [0xA001], #0      ; Green = 0
+STORE [0xA002], #0      ; Blue = 0
+```
+
+### Draw a White Pixel
+
+```cpp
+// Set pixel (1, 0) to white (255, 255, 255)
+STORE [0xA003], #255    ; Red
+STORE [0xA004], #255    ; Green
+STORE [0xA005], #255    ; Blue
+```
+
+### Clear Screen to Black
+
+```asm
+MOV $a, #0              ; Counter = 0
+MOV $b, #255            ; Loop limit
+
+.loop:
+MOV $c, #0xA0           ; High byte of screen address
+MOV $d, $a              ; Low byte (counter)
+STORE [$c, $d], #0      ; Write 0 (black)
+
+INC $a
+CMP $a, $b
+JNZ [.loop]
+```
+
+<Note>
+Since the framebuffer is 768 bytes (`0xA000-0xA2FF`), clearing requires writing all 768 bytes to zero.
+</Note>
+
+## Window Management
+
+### Window Close Detection
+
+```cpp
+if(glfwWindowShouldClose(window))
+{ 
+    glfwTerminate(); 
+    raise(Errors::SIGKILL);
+}
+```
+
+Closing the window immediately terminates the VM with exit code `SIGKILL`. Programs cannot prevent this.
+
+### Manual Termination
+
+```cpp
+void Screen::terminate()
+{
+    glfwTerminate();
+}
+```
+
+From `src/modules/screen.cpp:56-59`. This method is available but not called automatically. Programs must invoke it explicitly if needed before exit.
+
+## OpenGL Configuration
+
+### Pixel Zoom
+
+```cpp
+glPixelZoom(ZOOM, ZOOM);
+```
+
+Scales each 1x1 pixel to 32x32 pixels on screen.
+
+### Raster Position
+
+```cpp
+glRasterPos2i(0, 0);
+```
+
+Sets the starting position for pixel drawing to the bottom-left corner.
+
+### Pixel Format
+
+```cpp
+glDrawPixels(
+    WIDTH,
+    HEIGHT,
+    GL_RGB,
+    GL_UNSIGNED_BYTE,
+    framebuffer
+);
+```
+
+Renders 16x16 RGB pixels from the framebuffer.
+
+## Performance Considerations
+
+### Rendering Overhead
+
+The screen updates after **every instruction**:
+
+```cpp
+int CPU::run() {
+    while (true) {
+        int res = tick();
+        if (res != -1) {
+            return res;
+        }
+
+        screen.tick();  // Renders after each instruction
+    }
+}
+```
+
+This means:
+- Graphics update rate is tied to CPU speed
+- No frame skipping or buffering
+- Simple programs run "slowly" from a human perspective
+
+### Memory Bandwidth
+
+Drawing requires multiple memory writes:
+- 768 bytes for a full screen update
+- 3 bytes per pixel
+- Direct RAM writes (no buffering)
+
+## Coordinate System
+
+Neodymium uses a standard computer graphics coordinate system:
+
+```
+(0,0) ──────────→ (15,0)
+  │
+  │
+  │
+  ↓
+(0,15) ────────→ (15,15)
+```
+
+- Origin at top-left
+- X increases to the right
+- Y increases downward
+
+## Color Representation
+
+Colors are 24-bit RGB with no alpha channel:
+
+| Color | R | G | B | Hex |
+|-------|---|---|---|-----|
+| Black | 0 | 0 | 0 | #000000 |
+| White | 255 | 255 | 255 | #FFFFFF |
+| Red | 255 | 0 | 0 | #FF0000 |
+| Green | 0 | 255 | 0 | #00FF00 |
+| Blue | 0 | 0 | 255 | #0000FF |
+| Yellow | 255 | 255 | 0 | #FFFF00 |
+| Cyan | 0 | 255 | 255 | #00FFFF |
+| Magenta | 255 | 0 | 255 | #FF00FF |
+
+## Related Documentation
+
+- [Memory System](/architecture/memory) - Framebuffer memory layout
+- [CPU Architecture](/architecture/cpu) - Screen update in run loop
+- [Development Examples](/development/examples) - Graphics programming examples

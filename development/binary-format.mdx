@@ -1,0 +1,493 @@
+---
+title: Binary Format
+description: Understanding Neodymium VM binary file structure and encoding
+---
+
+## Overview
+
+Neodymium VM executes programs stored as raw binary files. Understanding the binary format is essential for creating programs, whether hand-crafted or compiler-generated.
+
+## File Structure
+
+### Loading Process
+
+When you run a binary file, the VM:
+
+1. Validates the file size (must be ≤ 64KB)
+2. Opens the file in binary mode
+3. Reads bytes sequentially starting from address 0x0000
+4. Loads each byte directly into RAM
+5. Begins execution at address 0x0000
+
+From `main.cpp` (lines 63-76):
+
+```cpp
+std::ifstream in;
+in.open(file_name, std::ios::in | std::ios::binary);
+
+if (!in.is_open()) {
+    raise(Errors::ERROR_OPENING_FILE);
+}
+
+CPU cpu = CPU();
+for (int i = 0; i < buffer.st_size; i++) {
+    byte b;
+    in.read((char*)&b, sizeof(b));
+    
+    cpu.ram.write(i, b);
+}
+
+cpu.run();
+```
+
+### File Size Constraints
+
+<Warning>
+**Maximum file size: 64KB (0x10000 bytes)**
+
+Files exceeding this limit will be rejected before loading.
+</Warning>
+
+This constraint comes from the 16-bit address space:
+- RAM addresses: 0x0000 to 0xFFFF
+- Total addressable memory: 65,536 bytes
+
+## Instruction Encoding
+
+### Basic Structure
+
+Instructions consist of:
+1. **Opcode** (1 byte): Identifies the operation
+2. **Operands** (0-3 bytes): Registers, immediates, or addresses
+
+### Encoding Formats
+
+<Tabs>
+
+<Tab title="No Operands">
+**Format**: `[OPCODE]`
+
+**Size**: 1 byte
+
+**Examples**:
+```
+NOP:  0x00
+HALT: 0xFF
+RET:  0x52
+```
+
+**Usage**:
+```
+FF              ; HALT (1 byte)
+52              ; RET (1 byte)
+```
+</Tab>
+
+<Tab title="One Register">
+**Format**: `[OPCODE] [REG]`
+
+**Size**: 2 bytes
+
+**Examples**:
+```
+NOT $a:    0x10 0x00
+INC $c:    0x42 0x02
+PUSH $h:   0x30 0x07
+```
+
+**Register encoding**:
+- $a = 0x00
+- $b = 0x01
+- $c = 0x02
+- $d = 0x03
+- $e = 0x04
+- $f = 0x05
+- $g = 0x06
+- $h = 0x07
+- $zero = 0xFF
+</Tab>
+
+<Tab title="Register + Immediate">
+**Format**: `[OPCODE] [REG] [IMM]`
+
+**Size**: 3 bytes
+
+**Examples**:
+```
+MOV $a, #42:   0x02 0x00 0x2A
+ADD $b, #10:   0x40 0x01 0x0A
+CMP $c, #255:  0x22 0x02 0xFF
+```
+
+**Immediate encoding**:
+- Values are 8-bit unsigned (0-255)
+- Encoded as single byte
+</Tab>
+
+<Tab title="Two Registers">
+**Format**: `[OPCODE] [REG1] [REG2]`
+
+**Size**: 3 bytes
+
+**Examples**:
+```
+MOV $a, $b:    0x01 0x00 0x01
+AND $c, $d:    0x11 0x02 0x03
+MUL $e, $f:    0x47 0x04 0x05
+```
+</Tab>
+
+<Tab title="16-bit Address">
+**Format**: `[OPCODE] [ADDR_LOW] [ADDR_HIGH]`
+
+**Size**: 3 bytes
+
+**Examples**:
+```
+JMP [#0x1000]:   0x20 0x00 0x10
+CALL [#0xABCD]:  0x50 0xCD 0xAB
+JZ [#0x0050]:    0x24 0x50 0x00
+```
+
+<Note>
+Addresses are encoded in **little-endian** format: low byte first, then high byte.
+</Note>
+</Tab>
+
+</Tabs>
+
+## Address Encoding
+
+### Little-Endian Format
+
+All 16-bit addresses use little-endian byte order:
+
+| Address | Low Byte | High Byte | Binary Encoding |
+|---------|----------|-----------|------------------|
+| 0x0000 | 0x00 | 0x00 | `00 00` |
+| 0x0001 | 0x01 | 0x00 | `01 00` |
+| 0x00FF | 0xFF | 0x00 | `FF 00` |
+| 0x0100 | 0x00 | 0x01 | `00 01` |
+| 0x1000 | 0x00 | 0x10 | `00 10` |
+| 0xABCD | 0xCD | 0xAB | `CD AB` |
+| 0xFFFF | 0xFF | 0xFF | `FF FF` |
+
+### Address Calculation Examples
+
+<Steps>
+
+<Step title="Encode address 0x1234">
+1. Split into bytes: 0x12 (high), 0x34 (low)
+2. Write in little-endian order: `34 12`
+</Step>
+
+<Step title="Decode bytes 0x78 0x56">
+1. First byte is low: 0x78
+2. Second byte is high: 0x56
+3. Combined address: 0x5678
+</Step>
+
+</Steps>
+
+## Multi-Byte Instructions
+
+### Complex Instruction Examples
+
+<CodeGroup>
+
+```asm MOV with Direct Address
+; MOV $a, [#0x2000]
+Opcode:    0x03
+Register:  0x00 ($a)
+Address:   0x00 0x20 (0x2000 in little-endian)
+
+Binary: 03 00 00 20
+Size: 4 bytes
+```
+
+```asm MOV with Register Address
+; MOV $a, [$b, $c]
+Opcode:    0x04
+Dest Reg:  0x00 ($a)
+High Reg:  0x01 ($b)
+Low Reg:   0x02 ($c)
+
+Binary: 04 00 01 02
+Size: 4 bytes
+```
+
+```asm STORE with Address and Immediate
+; STORE [#0x1000], #42
+Opcode:    0x63
+Address:   0x00 0x10 (0x1000)
+Immediate: 0x2A (42)
+
+Binary: 63 00 10 2A
+Size: 4 bytes
+```
+
+```asm STORE with Register Address
+; STORE [$d, $e], $f
+Opcode:    0x60
+High Reg:  0x03 ($d)
+Low Reg:   0x04 ($e)
+Value Reg: 0x05 ($f)
+
+Binary: 60 03 04 05
+Size: 4 bytes
+```
+
+</CodeGroup>
+
+## Complete Instruction Size Reference
+
+| Operand Pattern | Bytes | Examples |
+|-----------------|-------|----------|
+| None | 1 | NOP, HALT, RET |
+| $x | 2 | NOT, INC, DEC, POP, SQRT |
+| $x, $y | 3 | MOV, ADD, SUB, MUL, DIV, CMP, AND |
+| $x, #0 | 3 | MOV, ADD, SUB, MUL, CMP, AND |
+| #0 | 2 | PUSH, HALT |
+| [#0] | 3 | JMP, JZ, JNZ, JU, JO, CALL |
+| [$x, $y] | 3 | JMP, JZ, JNZ, JU, JO, CALL |
+| $x, [#0] | 4 | MOV |
+| $x, [$y, $z] | 4 | MOV |
+| [#0], $x | 4 | STORE |
+| [$x, $y], $z | 4 | STORE |
+| [#0], #1 | 4 | STORE |
+| [$x, $y], #0 | 4 | STORE |
+
+## Building Binary Files
+
+### Manual Assembly
+
+To create a binary file manually:
+
+<Steps>
+
+<Step title="Write assembly code">
+```asm
+MOV $a, #10        ; Load 10 into $a
+MOV $b, #20        ; Load 20 into $b
+ADD $a, $b         ; $a = $a + $b
+HALT $a            ; Exit with result in $a
+```
+</Step>
+
+<Step title="Convert to opcodes">
+```
+02 00 0A           ; MOV $a, #10
+02 01 14           ; MOV $b, #20
+41 00 01           ; ADD $a, $b
+FD 00              ; HALT $a
+```
+</Step>
+
+<Step title="Create binary file">
+Using Python:
+```python
+with open('program.bin', 'wb') as f:
+    f.write(bytes([0x02, 0x00, 0x0A,
+                   0x02, 0x01, 0x14,
+                   0x41, 0x00, 0x01,
+                   0xFD, 0x00]))
+```
+
+Using hexdump format:
+```bash
+echo "02000A0201144100010FD00" | xxd -r -p > program.bin
+```
+</Step>
+
+</Steps>
+
+### Hex Editor Method
+
+You can use any hex editor (like `hexedit`, `ghex`, or `HxD`) to craft binary files:
+
+1. Create new file
+2. Enter bytes in hexadecimal
+3. Save as `.bin` file
+
+## Program Counter Behavior
+
+### Sequential Execution
+
+The program counter (PC) advances automatically:
+- After reading opcode: PC moves to first operand
+- After reading operands: PC points to next instruction
+- Execution continues until HALT or jump
+
+### Jump Target Calculation
+
+<Note>
+When calculating jump targets, count bytes from the beginning of the file (address 0x0000).
+</Note>
+
+Example:
+```
+Address | Bytes      | Instruction
+--------|------------|------------------
+0x0000  | 02 00 0A   | MOV $a, #10
+0x0003  | 42 00      | INC $a
+0x0005  | 22 00 14   | CMP $a, #20
+0x0008  | 26 03 00   | JNZ [#0x0003]  ; Loop back to INC
+0x000B  | FF         | HALT
+```
+
+The JNZ instruction jumps to address 0x0003, creating a loop.
+
+## Validation and Debugging
+
+### Hexdump Analysis
+
+Verify your binary file using `hexdump`:
+
+```bash
+hexdump -C program.bin
+```
+
+Output:
+```
+00000000  02 00 0a 02 01 14 41 00  01 fd 00                 |......A....|
+0000000b
+```
+
+### Common Encoding Errors
+
+<Warning>
+**Frequent mistakes:**
+
+1. **Wrong endianness**: Writing 0x1000 as `10 00` instead of `00 10`
+2. **Register out of range**: Using register value > 0x07 (except 0xFF)
+3. **Missing operands**: Forgetting immediate or register bytes
+4. **Wrong opcode**: Confusing similar instructions (e.g., 0x01 vs 0x02)
+5. **Address miscalculation**: Jump targets pointing to middle of instruction
+</Warning>
+
+### Size Calculation Tool
+
+Calculate program size before building:
+
+```python
+instructions = [
+    ("MOV $a, #10", 3),
+    ("MOV $b, #20", 3),
+    ("ADD $a, $b", 3),
+    ("HALT $a", 2),
+]
+
+total_size = sum(size for _, size in instructions)
+print(f"Program size: {total_size} bytes")  # Output: 11 bytes
+```
+
+## Opcode Reference Table
+
+### Data Movement (0x00-0x0F)
+
+| Opcode | Instruction | Size | Format |
+|--------|-------------|------|--------|
+| 0x00 | NOP | 1 | - |
+| 0x01 | MOV $x, $y | 3 | opcode + 2 regs |
+| 0x02 | MOV $x, #0 | 3 | opcode + reg + imm |
+| 0x03 | MOV $x, [#0] | 4 | opcode + reg + addr |
+| 0x04 | MOV $x, [$y,$z] | 4 | opcode + 3 regs |
+
+### Logic (0x10-0x1F)
+
+| Opcode | Instruction | Size | Format |
+|--------|-------------|------|--------|
+| 0x10 | NOT $x | 2 | opcode + reg |
+| 0x11 | AND $x, $y | 3 | opcode + 2 regs |
+| 0x12 | AND $x, #0 | 3 | opcode + reg + imm |
+
+### Control Flow (0x20-0x2F)
+
+| Opcode | Instruction | Size | Format |
+|--------|-------------|------|--------|
+| 0x20 | JMP [#0] | 3 | opcode + addr |
+| 0x21 | JMP [$x,$y] | 3 | opcode + 2 regs |
+| 0x22 | CMP $x, #0 | 3 | opcode + reg + imm |
+| 0x23 | CMP $x, $y | 3 | opcode + 2 regs |
+| 0x24 | JZ [#0] | 3 | opcode + addr |
+| 0x26 | JNZ [#0] | 3 | opcode + addr |
+| 0x28 | JU [#0] | 3 | opcode + addr |
+| 0x2A | JNU [#0] | 3 | opcode + addr |
+| 0x2C | JO [#0] | 3 | opcode + addr |
+| 0x2E | JNO [#0] | 3 | opcode + addr |
+
+### Stack (0x30-0x3F)
+
+| Opcode | Instruction | Size | Format |
+|--------|-------------|------|--------|
+| 0x30 | PUSH $x | 2 | opcode + reg |
+| 0x31 | PUSH #0 | 2 | opcode + imm |
+| 0x32 | POP $x | 2 | opcode + reg |
+
+### Arithmetic (0x40-0x4F)
+
+| Opcode | Instruction | Size | Format |
+|--------|-------------|------|--------|
+| 0x40 | ADD $x, #0 | 3 | opcode + reg + imm |
+| 0x41 | ADD $x, $y | 3 | opcode + 2 regs |
+| 0x42 | INC $x | 2 | opcode + reg |
+| 0x43 | SUB $x, #0 | 3 | opcode + reg + imm |
+| 0x44 | SUB $x, $y | 3 | opcode + 2 regs |
+| 0x45 | DEC $x | 2 | opcode + reg |
+| 0x46 | MUL $x, #0 | 3 | opcode + reg + imm |
+| 0x47 | MUL $x, $y | 3 | opcode + 2 regs |
+| 0x48 | DIV $x, #0 | 3 | opcode + reg + imm |
+| 0x49 | DIV $x, $y | 3 | opcode + 2 regs |
+| 0x4A | PWR $x, #0 | 3 | opcode + reg + imm |
+| 0x4B | PWR $x, $y | 3 | opcode + 2 regs |
+| 0x4C | SQRT $x | 2 | opcode + reg |
+| 0x4D | FSQRT $x | 2 | opcode + reg |
+| 0x4E | MOD $x, $y | 3 | opcode + 2 regs |
+| 0x4F | MOD $x, #0 | 3 | opcode + reg + imm |
+
+### Subroutines (0x50-0x5F)
+
+| Opcode | Instruction | Size | Format |
+|--------|-------------|------|--------|
+| 0x50 | CALL [#0] | 3 | opcode + addr |
+| 0x51 | CALL [$x,$y] | 3 | opcode + 2 regs |
+| 0x52 | RET | 1 | opcode |
+
+### Memory (0x60-0x6F)
+
+| Opcode | Instruction | Size | Format |
+|--------|-------------|------|--------|
+| 0x60 | STORE [$x,$y], $z | 4 | opcode + 3 regs |
+| 0x61 | STORE [#0], $x | 4 | opcode + addr + reg |
+| 0x62 | STORE [$x,$y], #0 | 4 | opcode + 2 regs + imm |
+| 0x63 | STORE [#0], #1 | 4 | opcode + addr + imm |
+
+### System (0xFD-0xFF)
+
+| Opcode | Instruction | Size | Format |
+|--------|-------------|------|--------|
+| 0xFD | HALT $x | 2 | opcode + reg |
+| 0xFE | HALT #0 | 2 | opcode + imm |
+| 0xFF | HALT | 1 | opcode |
+
+## Next Steps
+
+<CardGroup cols={2}>
+
+<Card title="Writing Programs" icon="pencil" href="/development/writing-programs">
+Learn program structure and best practices
+</Card>
+
+<Card title="Examples" icon="code" href="/development/examples">
+See real programs with complete bytecode
+</Card>
+
+<Card title="Instruction Reference" icon="book" href="/instructions/overview">
+Complete instruction set documentation
+</Card>
+
+<Card title="Architecture" icon="microchip" href="/architecture/overview">
+Understand the VM's design
+</Card>
+
+</CardGroup>

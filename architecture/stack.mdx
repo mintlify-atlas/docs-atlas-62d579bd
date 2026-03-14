@@ -1,0 +1,349 @@
+---
+title: 'Stack Architecture'
+description: 'Understanding the Neodymium VM stack implementation'
+---
+
+## Overview
+
+The Neodymium VM stack is a 256-byte last-in-first-out (LIFO) data structure located at memory address `0xCF00-0xCFFF`. It's primarily used for function calls, return addresses, and temporary data storage.
+
+## Stack Location
+
+The stack occupies a fixed region in RAM:
+
+```cpp
+#define STACK_ADDRESS   0xcf00
+```
+
+From `src/modules/cpu.cpp:10`. The stack is initialized in the CPU constructor:
+
+```cpp
+CPU::CPU()
+: ram(RAM()), 
+  stack(Stack(&(ram.memory[STACK_ADDRESS]))),
+  // ...
+{
+    // ...
+}
+```
+
+<Note>
+The stack receives a **pointer** to the RAM region, not a copy. All stack operations directly modify RAM at `0xCF00-0xCFFF`.
+</Note>
+
+## Stack Structure
+
+The Stack struct is defined in `src/modules/stack.h:4-16`:
+
+```cpp
+struct Stack {
+    private:
+    bytes stack;
+    byte sp;
+
+    public:
+    Stack(byte* stack_start);
+    byte peek();
+    byte pop();
+    uint16_t pop_16bit();
+    void push(byte data);
+    void push_16bit(uint16_t data);
+};
+```
+
+### Member Variables
+
+<ParamField path="stack" type="bytes">
+Pointer to the stack region in RAM (at address 0xCF00)
+</ParamField>
+
+<ParamField path="sp" type="byte">
+Stack pointer - tracks the current stack depth (0-255)
+</ParamField>
+
+## Stack Pointer Behavior
+
+The stack grows **downward** from the top of its region:
+
+```cpp
+Stack::Stack (byte* stack_start) : sp(0) {
+    stack = stack_start;
+}
+```
+
+From `src/modules/stack.cpp:4-6`. The stack pointer starts at 0 (empty stack).
+
+### Address Calculation
+
+The stack uses inverted indexing:
+
+```cpp
+void Stack::push(byte data) {
+    stack[255-sp] = data;
+    sp++;   
+}
+```
+
+From `src/modules/stack.cpp:24-27`. Items are stored at `255 - sp`, so:
+
+- First push: stored at index 255 (address `0xCFFF`)
+- Second push: stored at index 254 (address `0xCFFE`)
+- Last push: stored at index 0 (address `0xCF00`)
+
+<Warning>
+The stack can hold a maximum of 256 bytes. Pushing more than 256 bytes causes the stack pointer to wrap around, overwriting old data.
+</Warning>
+
+## Stack Operations
+
+### Push (8-bit)
+
+Push a single byte onto the stack:
+
+```cpp
+void Stack::push(byte data) {
+    stack[255-sp] = data;
+    sp++;   
+}
+```
+
+Example usage in CPU code:
+
+```cpp
+case 0x30: { // PUSH $x
+    byte* register_x = get_next_as_register();
+    stack.push(*register_x);
+    return -1;
+}
+```
+
+From `src/modules/cpu.cpp:218-223`.
+
+### Pop (8-bit)
+
+Remove and return the top byte:
+
+```cpp
+byte Stack::pop() {
+    byte temp = stack[255-sp];
+    sp--;
+    return temp;
+}
+```
+
+From `src/modules/stack.cpp:12-16`. Note that `sp` is decremented **after** reading the value.
+
+<Note>
+Popping from an empty stack (sp = 0) causes underflow, wrapping sp to 255 and reading stale data.
+</Note>
+
+### Peek
+
+Read the top byte without removing it:
+
+```cpp
+byte Stack::peek() {
+    return stack[255-sp];
+}
+```
+
+From `src/modules/stack.cpp:8-10`. The stack pointer is not modified.
+
+## 16-bit Operations
+
+The stack supports pushing and popping 16-bit values (addresses) for function calls.
+
+### Push 16-bit
+
+```cpp
+void Stack::push_16bit(uint16_t data) {
+    byte* bdata = uint16_to_bytes(data);
+    push(bdata[0]);
+    push(bdata[1]);
+}
+```
+
+From `src/modules/stack.cpp:29-33`. The 16-bit value is split into two bytes and pushed separately.
+
+Used by the CALL instruction to save return addresses:
+
+```cpp
+case 0x50: { // CALL [#0]
+    uint16_t immediate = ram.next_16bit_immediate();
+    
+    stack.push_16bit(ram.pc);
+    
+    ram.pc = immediate;
+    
+    return -1;
+}
+```
+
+From `src/modules/cpu.cpp:438-446`.
+
+### Pop 16-bit
+
+```cpp
+uint16_t Stack::pop_16bit() {
+    byte x = pop();
+    byte y = pop();
+    return bytes_to_uint16(y, x);
+}
+```
+
+From `src/modules/stack.cpp:18-22`. Two bytes are popped and recombined into a 16-bit value.
+
+<Warning>
+Note the byte order: the first pop gets the high byte, the second gets the low byte. This matches the little-endian order used in `push_16bit()`.
+</Warning>
+
+Used by the RET instruction:
+
+```cpp
+case 0x52: { // RET
+    uint16_t addr = stack.pop_16bit();
+    
+    ram.pc = addr;
+    
+    return -1;
+}
+```
+
+From `src/modules/cpu.cpp:459-465`.
+
+## Function Call Convention
+
+Neodymium VM uses the stack for function calls:
+
+### Calling a Function
+
+1. **CALL** instruction pushes the current PC (return address)
+2. PC is set to the function address
+3. Function executes
+4. **RET** instruction pops the return address back into PC
+
+Example:
+
+```cpp
+// At address 0x0100: CALL [0x0200]
+case 0x50: { // CALL [#0]
+    uint16_t immediate = ram.next_16bit_immediate();  // 0x0200
+    
+    stack.push_16bit(ram.pc);  // Push return address (0x0103)
+    
+    ram.pc = immediate;  // Jump to 0x0200
+    
+    return -1;
+}
+
+// ... function code at 0x0200 ...
+
+// At end of function: RET
+case 0x52: { // RET
+    uint16_t addr = stack.pop_16bit();  // Pop 0x0103
+    
+    ram.pc = addr;  // Return to 0x0103
+    
+    return -1;
+}
+```
+
+### Call Depth Limitation
+
+Since each CALL pushes 2 bytes (16-bit return address):
+
+- Maximum call depth: **128 nested calls** (256 bytes ÷ 2 bytes per call)
+- Exceeding this causes stack overflow and data corruption
+
+<Warning>
+There is no stack overflow detection. Programs must manage call depth manually.
+</Warning>
+
+## Stack vs. Register Storage
+
+Programs can choose between stack and register storage:
+
+| Storage | Pros | Cons |
+|---------|------|------|
+| **Registers** | Fast, no overhead | Only 8 available |
+| **Stack** | Unlimited depth (256 bytes) | Requires push/pop instructions |
+
+## Common Usage Patterns
+
+### Preserving Registers
+
+```asm
+PUSH $a        ; Save register A
+PUSH $b        ; Save register B
+
+; ... use $a and $b ...
+
+POP $b         ; Restore register B
+POP $a         ; Restore register A
+```
+
+### Passing Parameters
+
+```asm
+PUSH $a        ; Push parameter
+CALL [func]    ; Call function
+POP $b         ; Clean up stack (or let function do it)
+```
+
+### Local Variables
+
+```asm
+PUSH #0        ; Allocate local variable (initialized to 0)
+PUSH #0        ; Allocate another
+
+; ... function code ...
+
+POP $a         ; Clean up locals
+POP $a
+RET
+```
+
+## Memory Layout Example
+
+With a stack pointer of 3:
+
+```
+Address  | SP Offset | Content
+---------|-----------|----------
+0xCFFF   | 255-0     | First pushed byte
+0xCFFE   | 255-1     | Second pushed byte
+0xCFFD   | 255-2     | Third pushed byte (top of stack)
+0xCFFC   | 255-3     | [next push goes here]
+...      | ...       | Empty
+0xCF00   | 255-255   | Bottom of stack region
+```
+
+## Implementation Notes
+
+### No Bounds Checking
+
+The stack implementation has no overflow or underflow protection:
+
+```cpp
+void Stack::push(byte data) {
+    stack[255-sp] = data;  // No check if sp > 255
+    sp++;   
+}
+```
+
+### Direct RAM Access
+
+Since the stack is just a pointer into RAM, programs can directly read/write stack memory:
+
+```cpp
+MOV $a, [0xCFFF]     ; Read top of stack without popping
+STORE [0xCF00], #0   ; Corrupt bottom of stack
+```
+
+This allows advanced stack manipulation but requires careful programming.
+
+## Related Documentation
+
+- [CPU Architecture](/architecture/cpu) - PUSH, POP, CALL, RET instructions
+- [Memory System](/architecture/memory) - Stack memory region
+- [Instruction Set](/instructions/overview) - Stack operation opcodes

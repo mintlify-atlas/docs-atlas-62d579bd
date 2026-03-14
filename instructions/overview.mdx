@@ -1,0 +1,162 @@
+---
+title: Instruction Set Overview
+description: Introduction to the Neodymium VM instruction set architecture
+---
+
+## Introduction
+
+The Neodymium VM features a byte-code based instruction set designed for simplicity and efficiency. Each instruction is encoded with a single-byte opcode followed by operands. The VM operates on 8-bit values with eight general-purpose registers and dedicated memory regions for stack and display operations.
+
+## Instruction Format
+
+Instructions follow this general format:
+
+```
+[OPCODE] [OPERAND1] [OPERAND2] ...
+```
+
+Where:
+- **OPCODE**: Single byte (0x00-0xff) identifying the operation
+- **OPERANDS**: Zero or more bytes specifying registers, immediate values, or addresses
+
+## Operand Notation
+
+The instruction set uses a consistent notation system:
+
+| Notation | Description | Example |
+|----------|-------------|----------|
+| `$x`, `$y`, `$z` | Register reference (any of 8 registers) | `$a` through `$h` (0x00-0x07) |
+| `#0`, `#1` | 8-bit immediate value | `#42` = decimal 42 |
+| `[#0]` | 16-bit memory address (immediate) | `[0xa000]` |
+| `[$x,$y]` | 16-bit memory address (from two registers) | `[$a,$b]` forms address from registers |
+| `$xff` | Always-zero register | Special read-only register |
+
+## Register Architecture
+
+<Note>
+The Neodymium VM provides 8 general-purpose registers addressable as `$a` through `$h` (byte values 0x00-0x07).
+</Note>
+
+### Standard Registers
+
+- **$a** (0x00) - General purpose register A
+- **$b** (0x01) - General purpose register B  
+- **$c** (0x02) - General purpose register C
+- **$d** (0x03) - General purpose register D
+- **$e** (0x04) - General purpose register E
+- **$f** (0x05) - General purpose register F
+- **$g** (0x06) - General purpose register G
+- **$h** (0x07) - General purpose register H
+
+### Special Register
+
+- **$xff** (0xff) - Always-zero register (read-only, useful for address calculations)
+
+## CPU Flags
+
+Many instructions update three status flags based on operation results:
+
+<Tabs>
+  <Tab title="Zero Flag">
+    Set when the result of an operation equals zero.
+    
+    ```cpp
+    zero = (result == 0);
+    ```
+  </Tab>
+  <Tab title="Overflow Flag">
+    Set when the result exceeds 255 (maximum byte value).
+    
+    ```cpp
+    overflow = (result > 255);
+    ```
+  </Tab>
+  <Tab title="Underflow Flag">
+    Set when the result is less than 0.
+    
+    ```cpp
+    underflow = (result < 0);
+    ```
+  </Tab>
+</Tabs>
+
+## Memory Addressing
+
+The VM provides 64KB of addressable RAM (0x0000-0xffff):
+
+- **General Memory**: 0x0000-0x9fff
+- **Screen Memory**: 0xa000-0xceff (video RAM)
+- **Stack Memory**: 0xcf00-0xcfff (256 bytes)
+- **Reserved**: 0xd000-0xffff
+
+### Addressing Modes
+
+<Accordion title="Immediate Address">
+16-bit address specified directly in the instruction:
+
+```asm
+MOV $a, [0xa000]  ; Load from address 0xa000 into $a
+```
+</Accordion>
+
+<Accordion title="Register Indirect">
+Address formed from two 8-bit registers (high byte, low byte):
+
+```asm
+MOV $c, [$a,$b]   ; Load from address formed by $a:$b into $c
+```
+</Accordion>
+
+## Instruction Categories
+
+The instruction set is organized into six functional categories:
+
+<CardGroup cols={2}>
+  <Card title="Data Operations" icon="arrows-rotate" href="/instructions/data-operations">
+    MOV, NOT, AND - Data movement and logical operations
+  </Card>
+  <Card title="Control Flow" icon="code-branch" href="/instructions/control-flow">
+    JMP, CMP, conditional jumps - Program flow control
+  </Card>
+  <Card title="Arithmetic" icon="calculator" href="/instructions/arithmetic">
+    ADD, SUB, MUL, DIV, PWR, SQRT, MOD - Mathematical operations
+  </Card>
+  <Card title="Stack Operations" icon="layer-group" href="/instructions/stack-operations">
+    PUSH, POP, CALL, RET - Stack manipulation
+  </Card>
+  <Card title="Memory Operations" icon="memory" href="/instructions/memory-operations">
+    STORE - Memory write operations
+  </Card>
+</CardGroup>
+
+## Implementation Reference
+
+All opcodes are implemented in the CPU's tick function:
+
+```cpp
+int CPU::tick() {
+    byte opcode = ram.next();
+    
+    switch (opcode) {
+        case 0x00: {return -1;} // NOP
+        // ... instruction implementations
+    }
+}
+```
+
+<Note>
+The tick function returns -1 for normal execution or an exit code (0-255) when a HALT instruction is encountered.
+</Note>
+
+## Quick Reference
+
+| Category | Opcode Range | Count |
+|----------|--------------|-------|
+| Control | 0x00 | 1 (NOP) |
+| Data Operations | 0x01-0x04, 0x10-0x12 | 7 |
+| Control Flow | 0x20-0x2f | 16 |
+| Stack | 0x30-0x32 | 3 |
+| Arithmetic | 0x40-0x4f | 16 |
+| Subroutines | 0x50-0x52 | 3 |
+| Memory | 0x60-0x63 | 4 |
+| System | 0xfd-0xff | 3 (HALT variants) |

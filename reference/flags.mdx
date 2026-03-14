@@ -1,0 +1,445 @@
+---
+title: CPU Flags
+description: Status flags and condition codes in Neodymium VM
+---
+
+The Neodymium VM CPU maintains three status flags that reflect the results of arithmetic and comparison operations. These flags enable conditional branching and error detection.
+
+## Flag Overview
+
+The CPU has three status flags:
+
+| Flag | Description | Set When |
+|------|-------------|----------|
+| **Zero** | Result equals zero | Result == 0 |
+| **Overflow** | Result exceeds 255 | Result > 255 |
+| **Underflow** | Result is negative | Result < 0 |
+
+<Note>
+All three flags are initialized to `false` when the CPU starts (cpu.cpp:34).
+</Note>
+
+## Flag Definitions
+
+From `cpu.h:16-18`:
+
+```cpp
+bool zero;       // Indicates if last value is equal to zero
+bool underflow;  // Indicates if last value is under 0 and had to wrap around to 255
+bool overflow;   // Indicate if last value is over 255 and had to wrap around to 0
+```
+
+## How Flags Are Set
+
+Flags are updated by the `update_flags_with_number()` method (cpu.cpp:26-31):
+
+```cpp
+void CPU::update_flags_with_number(int64_t num)
+{
+    overflow    = num > 255;
+    zero        = num == 0;
+    underflow   = num < 0; 
+}
+```
+
+This method:
+1. Takes a 64-bit signed integer (to detect over/underflow)
+2. Sets `overflow` if the value exceeds 255
+3. Sets `zero` if the value equals 0
+4. Sets `underflow` if the value is negative
+
+<Note>
+The actual result is truncated to 8 bits (0-255) when stored in a register, but the flags preserve information about whether the mathematical result was out of range.
+</Note>
+
+## Instructions That Affect Flags
+
+<Accordion title="Arithmetic Operations">
+
+### ADD - Addition
+
+```asm
+ADD $a, $b          ; $a = $a + $b, flags updated
+ADD $a, 0x10        ; $a = $a + 16, flags updated
+```
+
+**Example** (cpu.cpp:247-256):
+```cpp
+int64_t result = (int64_t)*register_x + (int64_t)*register_y;
+update_flags_with_number(result);
+*register_x = (byte)result;
+```
+
+**Flag Behavior**:
+- Zero: Set if sum equals 0 (or wraps to 0 from 256)
+- Overflow: Set if sum > 255
+- Underflow: Never set by addition
+
+### SUB - Subtraction
+
+```asm
+SUB $a, $b          ; $a = $a - $b, flags updated
+SUB $a, 0x10        ; $a = $a - 16, flags updated
+```
+
+**Flag Behavior**:
+- Zero: Set if difference equals 0
+- Overflow: Never set by subtraction
+- Underflow: Set if difference < 0
+
+### MUL - Multiplication
+
+```asm
+MUL $a, $b          ; $a = $a * $b, flags updated
+MUL $a, 0x02        ; $a = $a * 2, flags updated
+```
+
+**Example** (cpu.cpp:309-316):
+```cpp
+int64_t result = (int64_t)*register_x * (int64_t)*register_y;
+update_flags_with_number(result);
+*register_x = (byte)result;
+```
+
+**Flag Behavior**:
+- Zero: Set if product equals 0
+- Overflow: Set if product > 255 (common with multiplication)
+- Underflow: Never set by multiplication
+
+### DIV - Division
+
+```asm
+DIV $a, $b          ; $a = $a / $b (rounded), flags updated
+DIV $a, 0x02        ; $a = $a / 2, flags updated
+```
+
+**Example** (cpu.cpp:329-336):
+```cpp
+int64_t result = (int64_t)round((double)*register_x / (double)*register_y);
+update_flags_with_number(result);
+*register_x = (byte)result;
+```
+
+**Flag Behavior**:
+- Zero: Set if quotient equals 0
+- Overflow: Rarely set (only if rounding produces value > 255)
+- Underflow: Never set by division
+
+### MOD - Modulo
+
+```asm
+MOD $a, $b          ; $a = $a % $b, flags updated
+MOD $a, 0x10        ; $a = $a % 16, flags updated
+```
+
+**Flag Behavior**:
+- Zero: Set if remainder equals 0
+- Overflow: Never set (modulo result always < divisor ≤ 255)
+- Underflow: Never set by modulo
+
+</Accordion>
+
+<Accordion title="Special Arithmetic Operations">
+
+### INC - Increment
+
+```asm
+INC $a              ; $a++
+```
+
+**Special behavior** (cpu.cpp:258-266):
+```cpp
+(*register_x)++;
+if (*register_x == 0) {
+    update_flags_with_number(256);  // Overflow detected
+}
+```
+
+**Flag Behavior**:
+- Only updates flags if result wraps to 0 (overflow case)
+- Zero: Set if wrapped from 255 to 0
+- Overflow: Set if wrapped from 255 to 0
+- Underflow: Never set
+
+### DEC - Decrement
+
+```asm
+DEC $a              ; $a--
+```
+
+**Special behavior** (cpu.cpp:288-296):
+```cpp
+(*register_x)--;
+if (*register_x == 255) {
+    update_flags_with_number(-1);   // Underflow detected
+}
+```
+
+**Flag Behavior**:
+- Only updates flags if result wraps to 255 (underflow case)
+- Zero: Never set by DEC
+- Overflow: Never set
+- Underflow: Set if wrapped from 0 to 255
+
+### PWR - Power
+
+```asm
+PWR $a, $b          ; $a = $a ** $b
+PWR $a, 0x02        ; $a = $a ** 2
+```
+
+**Special behavior** (cpu.cpp:373-377):
+```cpp
+double pow_size = (double)*register_y * log((double)*register_x);
+overflow    = (pow_size > BYTE_LN);  // BYTE_LN = 5.54
+underflow   = false;
+zero        = false;
+```
+
+**Flag Behavior**:
+- Uses logarithmic calculation to predict overflow
+- Zero: Always cleared
+- Overflow: Set if a^b would exceed 255
+- Underflow: Always cleared
+
+### SQRT - Fast Square Root
+
+```asm
+SQRT $a             ; Fast inverse square root (Quake III)
+```
+
+**Flag Behavior** (cpu.cpp:401-403):
+- Zero: Set if result equals 0
+- Overflow: Always cleared
+- Underflow: Always cleared
+
+### FSQRT - Floating Square Root
+
+```asm
+FSQRT $a            ; Floating-point square root
+```
+
+**Flag Behavior** (cpu.cpp:412-413):
+- Zero: Set if result equals 0
+- Overflow: Always cleared
+- Underflow: Always cleared
+
+</Accordion>
+
+<Accordion title="Comparison Operation">
+
+### CMP - Compare
+
+```asm
+CMP $a, $b          ; Compare $a with $b (sets flags only)
+CMP $a, 0x00        ; Test if $a is zero
+```
+
+**Implementation** (cpu.cpp:119-126):
+```cpp
+int64_t result = (int64_t)*register_x + (int64_t)*register_y;
+update_flags_with_number(result);
+// Note: result is NOT stored in any register
+```
+
+<Warning>
+The implementation shows addition, but this appears to be a bug in the source code. The `CMP` instruction should perform subtraction (`$x - $y`) to properly set flags for comparison. The devinfo.md confirms this (line 33-34).
+</Warning>
+
+**Intended Flag Behavior**:
+- Zero: Set if operands are equal ($x == $y)
+- Overflow: Set if $x < $y would cause underflow
+- Underflow: Set if $x < $y
+
+**Example Usage**:
+```asm
+CMP $a, 0x10        ; Compare $a with 16
+JZ [equal]          ; Jump if $a == 16
+JU [less_than]      ; Jump if $a < 16
+JO [greater_than]   ; Jump if $a > 16 (overflow in subtraction)
+```
+
+</Accordion>
+
+## Conditional Jump Instructions
+
+Each flag can be tested with conditional jump instructions:
+
+<AccordionGroup>
+
+<Accordion title="Zero Flag Jumps">
+
+### JZ - Jump if Zero
+
+```asm
+CMP $a, 0x00
+JZ [is_zero]        ; Jump if $a == 0
+```
+
+**Jumps when**: Zero flag is set
+
+### JNZ - Jump if Not Zero
+
+```asm
+CMP $a, 0x00
+JNZ [not_zero]      ; Jump if $a != 0
+```
+
+**Jumps when**: Zero flag is not set
+
+</Accordion>
+
+<Accordion title="Underflow Flag Jumps">
+
+### JU - Jump if Underflow
+
+```asm
+CMP $a, $b
+JU [a_less_than_b]  ; Jump if $a < $b
+```
+
+**Jumps when**: Underflow flag is set
+
+### JNU - Jump if No Underflow
+
+```asm
+CMP $a, $b
+JNU [a_gte_b]       ; Jump if $a >= $b
+```
+
+**Jumps when**: Underflow flag is not set
+
+</Accordion>
+
+<Accordion title="Overflow Flag Jumps">
+
+### JO - Jump if Overflow
+
+```asm
+ADD $a, $b
+JO [overflow_occurred]  ; Jump if result > 255
+```
+
+**Jumps when**: Overflow flag is set
+
+### JNO - Jump if No Overflow
+
+```asm
+ADD $a, $b
+JNO [no_overflow]   ; Jump if result <= 255
+```
+
+**Jumps when**: Overflow flag is not set
+
+</Accordion>
+
+</AccordionGroup>
+
+## Practical Examples
+
+### Testing for Zero
+
+```asm
+MOV $a, 0x00
+CMP $a, 0x00        ; Sets zero flag
+JZ [is_zero]        ; This will jump
+JNZ [not_zero]      ; This will not jump
+```
+
+### Testing for Overflow
+
+```asm
+MOV $a, 200
+MOV $b, 100
+ADD $a, $b          ; 200 + 100 = 300 (overflow!)
+                     ; $a wraps to 44, overflow flag set
+JO [handle_overflow]; This will jump
+```
+
+### Testing for Underflow
+
+```asm
+MOV $a, 10
+MOV $b, 20
+SUB $a, $b          ; 10 - 20 = -10 (underflow!)
+                     ; $a wraps to 246, underflow flag set
+JU [handle_underflow]; This will jump
+```
+
+### Unsigned Comparison
+
+```asm
+; Check if $a < $b (unsigned)
+CMP $a, $b
+JU [a_less_than_b]
+JNZ [a_greater_than_b]
+; If we reach here, $a == $b
+```
+
+### Loop Until Zero
+
+```asm
+; Countdown loop
+MOV $a, 10
+loop:
+    ; ... loop body ...
+    DEC $a
+    CMP $a, 0x00
+    JNZ [loop]      ; Continue while $a != 0
+```
+
+### Saturating Arithmetic
+
+```asm
+; Add with overflow detection
+MOV $a, 200
+ADD $a, 100
+JO [saturate]       ; Jump if overflow
+JMP [done]
+
+saturate:
+    MOV $a, 0xFF    ; Saturate to maximum value
+
+done:
+    ; $a contains saturated result
+```
+
+## Flag State Persistence
+
+<Warning>
+Flags are only updated by specific instructions (arithmetic, compare). Other instructions like `MOV`, `PUSH`, `POP`, `JMP`, etc., do NOT modify flags. Always ensure you test flags immediately after the instruction that sets them.
+</Warning>
+
+### Incorrect Usage
+
+```asm
+CMP $a, 0x00
+MOV $b, $a          ; MOV does not change flags
+JZ [is_zero]        ; Still tests the CMP result (correct)
+```
+
+### Flag Clobbering
+
+```asm
+CMP $a, 0x00        ; Sets flags
+ADD $b, $c          ; OVERWRITES flags!
+JZ [is_zero]        ; Tests ADD result, not CMP!
+```
+
+## Summary
+
+<CardGroup cols={3}>
+
+<Card title="Zero Flag" icon="0">
+Set when result equals zero. Use `JZ`/`JNZ` for equality tests.
+</Card>
+
+<Card title="Overflow Flag" icon="arrow-up">
+Set when result exceeds 255. Use `JO`/`JNO` to detect overflow.
+</Card>
+
+<Card title="Underflow Flag" icon="arrow-down">
+Set when result is negative. Use `JU`/`JNU` to detect underflow.
+</Card>
+
+</CardGroup>

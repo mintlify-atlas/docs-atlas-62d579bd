@@ -1,0 +1,300 @@
+---
+title: Data Operations
+description: Data movement and logical operations in Neodymium VM
+---
+
+## Overview
+
+Data operations handle moving values between registers and memory, as well as performing bitwise logical operations. These instructions form the foundation for data manipulation in the VM.
+
+## MOV - Move Data
+
+The MOV instruction family transfers data between registers, from immediate values, or from memory.
+
+### MOV $x, $y (0x01)
+
+Copy the value from register `$y` to register `$x`.
+
+<ParamField path="opcode" type="byte">0x01</ParamField>
+<ParamField path="$x" type="register">Destination register (0x00-0x07)</ParamField>
+<ParamField path="$y" type="register">Source register (0x00-0x07)</ParamField>
+
+**Syntax:**
+```asm
+MOV $a, $b    ; Copy $b into $a
+MOV $c, $d    ; Copy $d into $c
+```
+
+**Implementation:**
+```cpp
+case 0x01: { // MOV $x, $y
+    byte* register_x = get_next_as_register();
+    byte* register_y = get_next_as_register();
+    
+    *register_x = *register_y;
+    return -1;
+}
+```
+
+**Flags:** None modified
+
+---
+
+### MOV $x, #0 (0x02)
+
+Load an immediate 8-bit value into register `$x`.
+
+<ParamField path="opcode" type="byte">0x02</ParamField>
+<ParamField path="$x" type="register">Destination register (0x00-0x07)</ParamField>
+<ParamField path="#0" type="immediate">8-bit immediate value (0x00-0xff)</ParamField>
+
+**Syntax:**
+```asm
+MOV $a, 42     ; Load decimal 42 into $a
+MOV $b, 0xff   ; Load 255 into $b
+```
+
+**Implementation:**
+```cpp
+case 0x02: { // MOV $x, #0
+    byte* register_x = get_next_as_register();
+    byte immediate = ram.next();
+    
+    *register_x = immediate;
+    return -1;
+}
+```
+
+**Flags:** None modified
+
+---
+
+### MOV $x, [#0] (0x03)
+
+Load a value from a 16-bit memory address into register `$x`.
+
+<ParamField path="opcode" type="byte">0x03</ParamField>
+<ParamField path="$x" type="register">Destination register (0x00-0x07)</ParamField>
+<ParamField path="[#0]" type="address">16-bit memory address (0x0000-0xffff)</ParamField>
+
+**Syntax:**
+```asm
+MOV $a, [0xa000]   ; Load from screen memory start
+MOV $c, [0xcf00]   ; Load from stack base
+```
+
+**Implementation:**
+```cpp
+case 0x03: { // MOV $x, [#0]
+    byte* register_x = get_next_as_register();
+    uint16_t immediate = ram.next_16bit_immediate();
+    
+    *register_x = ram.get_from_address(immediate);
+    return -1;
+}
+```
+
+**Flags:** None modified
+
+<Note>
+The 16-bit address is encoded as two consecutive bytes following the instruction.
+</Note>
+
+---
+
+### MOV $x, [$y, $z] (0x04)
+
+Load a value from memory using an address formed from two registers.
+
+<ParamField path="opcode" type="byte">0x04</ParamField>
+<ParamField path="$x" type="register">Destination register</ParamField>
+<ParamField path="$y" type="register">High byte of address</ParamField>
+<ParamField path="$z" type="register">Low byte of address</ParamField>
+
+**Syntax:**
+```asm
+MOV $a, 0xa0      ; High byte
+MOV $b, 0x00      ; Low byte  
+MOV $c, [$a,$b]   ; Load from 0xa000
+```
+
+**Implementation:**
+```cpp
+case 0x04: { // MOV $x, [$y, $z]
+    byte* register_x = get_next_as_register();
+    byte* register_y = get_next_as_register();
+    byte* register_z = get_next_as_register();
+    
+    *register_x = ram.get_from_address(
+        bytes_to_uint16(*register_y, *register_z)
+    );
+    return -1;
+}
+```
+
+**Flags:** None modified
+
+**Address Calculation:**
+```
+address = ($y << 8) | $z
+```
+
+---
+
+## Logical Operations
+
+### NOT $x (0x10)
+
+Perform bitwise NOT (complement) on register `$x`.
+
+<ParamField path="opcode" type="byte">0x10</ParamField>
+<ParamField path="$x" type="register">Register to invert (0x00-0x07)</ParamField>
+
+**Syntax:**
+```asm
+NOT $a     ; Invert all bits in $a
+```
+
+**Implementation:**
+```cpp
+case 0x10: { // NOT $x
+    byte* register_x = get_next_as_register();
+    
+    *register_x = ~(*register_x);
+    return -1;
+}
+```
+
+**Example:**
+```
+$a = 0b11110000
+NOT $a
+$a = 0b00001111
+```
+
+**Flags:** None modified
+
+---
+
+### AND $x, $y (0x11)
+
+Perform bitwise AND between two registers, storing result in `$x`.
+
+<ParamField path="opcode" type="byte">0x11</ParamField>
+<ParamField path="$x" type="register">Destination register</ParamField>
+<ParamField path="$y" type="register">Source register</ParamField>
+
+**Syntax:**
+```asm
+AND $a, $b    ; $a = $a & $b
+```
+
+**Implementation:**
+```cpp
+case 0x11: { // AND $x, $y
+    byte* register_x = get_next_as_register();
+    byte* register_y = get_next_as_register();
+    
+    *register_x = (*register_x) & (*register_y);
+    return -1;
+}
+```
+
+**Example:**
+```
+$a = 0b11110000
+$b = 0b10101010
+AND $a, $b
+$a = 0b10100000
+```
+
+**Flags:** None modified
+
+---
+
+### AND $x, #0 (0x12)
+
+Perform bitwise AND with an immediate value.
+
+<ParamField path="opcode" type="byte">0x12</ParamField>
+<ParamField path="$x" type="register">Destination register</ParamField>
+<ParamField path="#0" type="immediate">8-bit immediate value</ParamField>
+
+**Syntax:**
+```asm
+AND $a, 0x0f    ; Mask lower 4 bits
+AND $b, 0xf0    ; Mask upper 4 bits
+```
+
+**Implementation:**
+```cpp
+case 0x12: { // AND $x, #0
+    byte* register_x = get_next_as_register();
+    byte immediate = ram.next();
+    
+    *register_x = (*register_x) & immediate;
+    return -1;
+}
+```
+
+**Common Use Case - Bit Masking:**
+```asm
+MOV $a, 0b11010110
+AND $a, 0x0f         ; Extract lower nibble
+; Result: $a = 0b00000110
+```
+
+**Flags:** None modified
+
+---
+
+## Instruction Summary
+
+| Instruction | Opcode | Operands | Description | Cycles |
+|-------------|--------|----------|-------------|---------|
+| MOV $x, $y | 0x01 | reg, reg | Copy register to register | 1 |
+| MOV $x, #0 | 0x02 | reg, imm | Load immediate value | 1 |
+| MOV $x, [#0] | 0x03 | reg, addr | Load from memory (immediate) | 1 |
+| MOV $x, [$y,$z] | 0x04 | reg, reg, reg | Load from memory (register) | 1 |
+| NOT $x | 0x10 | reg | Bitwise NOT | 1 |
+| AND $x, $y | 0x11 | reg, reg | Bitwise AND (register) | 1 |
+| AND $x, #0 | 0x12 | reg, imm | Bitwise AND (immediate) | 1 |
+
+## Usage Examples
+
+<Tabs>
+  <Tab title="Copy Register">
+    ```asm
+    ; Copy value between registers
+    MOV $a, 100
+    MOV $b, $a    ; $b now contains 100
+    ```
+  </Tab>
+  <Tab title="Load from Memory">
+    ```asm
+    ; Load pixel data from screen memory
+    MOV $a, [0xa000]      ; Direct address
+    
+    ; Or use register-based addressing
+    MOV $c, 0xa0
+    MOV $d, 0x10  
+    MOV $e, [$c,$d]       ; Load from 0xa010
+    ```
+  </Tab>
+  <Tab title="Bit Manipulation">
+    ```asm
+    ; Extract specific bits
+    MOV $a, 0b11010110
+    AND $a, 0x0f          ; Get lower 4 bits: 0b00000110
+    
+    ; Clear specific bits
+    MOV $b, 0xff
+    NOT $c                ; Create inverse mask
+    AND $b, $c            ; Clear bits
+    ```
+  </Tab>
+</Tabs>
+
+## Source Reference
+
+Data operations are implemented in `cpu.cpp:44-94`.

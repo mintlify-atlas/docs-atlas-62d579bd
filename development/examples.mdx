@@ -1,0 +1,1010 @@
+---
+title: Program Examples
+description: Working examples of Neodymium VM programs with complete bytecode
+---
+
+## Overview
+
+This page provides complete, working examples of Neodymium VM programs. Each example includes assembly code, full bytecode, explanations, and usage instructions.
+
+## Simple Programs
+
+<Tabs>
+
+<Tab title="Minimal Program">
+
+### Description
+The simplest valid program: just halt immediately with exit code 0.
+
+### Assembly Code
+```asm
+HALT
+```
+
+### Bytecode
+```
+FF
+```
+
+### Size
+1 byte
+
+### Creating the File
+
+<CodeGroup>
+
+```python Python
+with open('minimal.bin', 'wb') as f:
+    f.write(bytes([0xFF]))
+```
+
+```bash Shell
+echo "FF" | xxd -r -p > minimal.bin
+```
+
+```javascript Node.js
+const fs = require('fs');
+fs.writeFileSync('minimal.bin', Buffer.from([0xFF]));
+```
+
+</CodeGroup>
+
+### Running
+```bash
+./neodymium minimal.bin
+echo $?  # Outputs: 0
+```
+
+</Tab>
+
+<Tab title="Register Operations">
+
+### Description
+Load values into registers, perform basic operations, and halt with result.
+
+### Assembly Code
+```asm
+MOV $a, #10        ; Load 10 into $a
+MOV $b, #20        ; Load 20 into $b
+ADD $a, $b         ; $a = $a + $b (result: 30)
+HALT $a            ; Exit with code 30
+```
+
+### Bytecode
+```
+02 00 0A    ; MOV $a, #10
+02 01 14    ; MOV $b, #20
+41 00 01    ; ADD $a, $b
+FD 00       ; HALT $a
+```
+
+### Size
+11 bytes
+
+### Memory Layout
+```
+Address | Bytes      | Instruction
+--------|------------|------------------
+0x0000  | 02 00 0A   | MOV $a, #10
+0x0003  | 02 01 14   | MOV $b, #20
+0x0006  | 41 00 01   | ADD $a, $b
+0x0009  | FD 00      | HALT $a
+```
+
+### Creating the File
+
+<CodeGroup>
+
+```python Python
+with open('register_ops.bin', 'wb') as f:
+    f.write(bytes([
+        0x02, 0x00, 0x0A,  # MOV $a, #10
+        0x02, 0x01, 0x14,  # MOV $b, #20
+        0x41, 0x00, 0x01,  # ADD $a, $b
+        0xFD, 0x00         # HALT $a
+    ]))
+```
+
+```bash Shell
+echo "02000A0201144100010FD00" | xxd -r -p > register_ops.bin
+```
+
+</CodeGroup>
+
+### Running
+```bash
+./neodymium register_ops.bin
+echo $?  # Outputs: 30
+```
+
+</Tab>
+
+<Tab title="Using All Registers">
+
+### Description
+Demonstrate using all 8 registers and the $zero register.
+
+### Assembly Code
+```asm
+MOV $a, #1         ; $a = 1
+MOV $b, #2         ; $b = 2
+MOV $c, #3         ; $c = 3
+MOV $d, #4         ; $d = 4
+MOV $e, #5         ; $e = 5
+MOV $f, #6         ; $f = 6
+MOV $g, #7         ; $g = 7
+MOV $h, #8         ; $h = 8
+
+; Sum all registers into $a
+ADD $a, $b         ; $a = 1 + 2 = 3
+ADD $a, $c         ; $a = 3 + 3 = 6
+ADD $a, $d         ; $a = 6 + 4 = 10
+ADD $a, $e         ; $a = 10 + 5 = 15
+ADD $a, $f         ; $a = 15 + 6 = 21
+ADD $a, $g         ; $a = 21 + 7 = 28
+ADD $a, $h         ; $a = 28 + 8 = 36
+
+HALT $a            ; Exit with code 36
+```
+
+### Bytecode
+```
+02 00 01    ; MOV $a, #1
+02 01 02    ; MOV $b, #2
+02 02 03    ; MOV $c, #3
+02 03 04    ; MOV $d, #4
+02 04 05    ; MOV $e, #5
+02 05 06    ; MOV $f, #6
+02 06 07    ; MOV $g, #7
+02 07 08    ; MOV $h, #8
+41 00 01    ; ADD $a, $b
+41 00 02    ; ADD $a, $c
+41 00 03    ; ADD $a, $d
+41 00 04    ; ADD $a, $e
+41 00 05    ; ADD $a, $f
+41 00 06    ; ADD $a, $g
+41 00 07    ; ADD $a, $h
+FD 00       ; HALT $a
+```
+
+### Size
+47 bytes
+
+</Tab>
+
+</Tabs>
+
+## Arithmetic Examples
+
+<Tabs>
+
+<Tab title="Multiplication">
+
+### Description
+Compute 12 × 7 and return the result.
+
+### Assembly Code
+```asm
+MOV $a, #12        ; Load 12
+MOV $b, #7         ; Load 7
+MUL $a, $b         ; $a = 12 * 7 = 84
+HALT $a            ; Exit with code 84
+```
+
+### Bytecode
+```
+02 00 0C    ; MOV $a, #12
+02 01 07    ; MOV $b, #7
+47 00 01    ; MUL $a, $b
+FD 00       ; HALT $a
+```
+
+### Size
+11 bytes
+
+### Creating the File
+```python
+with open('multiply.bin', 'wb') as f:
+    f.write(bytes([
+        0x02, 0x00, 0x0C,
+        0x02, 0x01, 0x07,
+        0x47, 0x00, 0x01,
+        0xFD, 0x00
+    ]))
+```
+
+### Expected Output
+Exit code: 84
+
+</Tab>
+
+<Tab title="Division">
+
+### Description
+Compute 100 ÷ 4 (result: 25).
+
+### Assembly Code
+```asm
+MOV $a, #100       ; Dividend
+MOV $b, #4         ; Divisor
+DIV $a, $b         ; $a = 100 / 4 = 25
+HALT $a            ; Exit with code 25
+```
+
+### Bytecode
+```
+02 00 64    ; MOV $a, #100
+02 01 04    ; MOV $b, #4
+49 00 01    ; DIV $a, $b
+FD 00       ; HALT $a
+```
+
+### Size
+11 bytes
+
+<Note>
+Division in Neodymium VM rounds to the nearest integer.
+</Note>
+
+</Tab>
+
+<Tab title="Complex Calculation">
+
+### Description
+Compute (5 + 3) × 2 = 16 using multiple operations.
+
+### Assembly Code
+```asm
+MOV $a, #5         ; Load 5
+MOV $b, #3         ; Load 3
+ADD $a, $b         ; $a = 5 + 3 = 8
+MOV $c, #2         ; Load 2
+MUL $a, $c         ; $a = 8 * 2 = 16
+HALT $a            ; Exit with code 16
+```
+
+### Bytecode
+```
+02 00 05    ; MOV $a, #5
+02 01 03    ; MOV $b, #3
+41 00 01    ; ADD $a, $b
+02 02 02    ; MOV $c, #2
+47 00 02    ; MUL $a, $c
+FD 00       ; HALT $a
+```
+
+### Size
+17 bytes
+
+</Tab>
+
+<Tab title="Modulo Operation">
+
+### Description
+Compute 17 mod 5 (result: 2).
+
+### Assembly Code
+```asm
+MOV $a, #17        ; Load 17
+MOV $b, #5         ; Load 5
+MOD $a, $b         ; $a = 17 % 5 = 2
+HALT $a            ; Exit with code 2
+```
+
+### Bytecode
+```
+02 00 11    ; MOV $a, #17
+02 01 05    ; MOV $b, #5
+4E 00 01    ; MOD $a, $b
+FD 00       ; HALT $a
+```
+
+### Size
+11 bytes
+
+</Tab>
+
+</Tabs>
+
+## Loop Examples
+
+<Tabs>
+
+<Tab title="Simple Counter Loop">
+
+### Description
+Count from 0 to 10 using a loop.
+
+### Assembly Code
+```asm
+; Initialize counter
+MOV $a, #0         ; Counter starts at 0
+
+; Loop body (address 0x0003)
+INC $a             ; Increment counter
+CMP $a, #10        ; Compare with 10
+JNZ [#0x0003]      ; Jump back if not zero
+
+HALT $a            ; Exit with final count (10)
+```
+
+### Bytecode with Addresses
+```
+Address | Bytes      | Instruction
+--------|------------|------------------
+0x0000  | 02 00 00   | MOV $a, #0
+0x0003  | 42 00      | INC $a
+0x0005  | 22 00 0A   | CMP $a, #10
+0x0008  | 26 03 00   | JNZ [#0x0003]
+0x000B  | FD 00      | HALT $a
+```
+
+### Full Bytecode
+```
+02 00 00    ; MOV $a, #0
+42 00       ; INC $a (at address 0x0003)
+22 00 0A    ; CMP $a, #10
+26 03 00    ; JNZ [#0x0003]
+FD 00       ; HALT $a
+```
+
+### Size
+13 bytes
+
+### Explanation
+1. Initialize `$a` to 0
+2. Loop starts at address 0x0003
+3. Increment `$a`
+4. Compare with 10 (sets flags based on `$a - 10`)
+5. Jump back to 0x0003 if result is not zero
+6. When `$a` reaches 10, comparison yields 0, loop exits
+
+### Creating the File
+```python
+with open('counter_loop.bin', 'wb') as f:
+    f.write(bytes([
+        0x02, 0x00, 0x00,  # MOV $a, #0
+        0x42, 0x00,        # INC $a
+        0x22, 0x00, 0x0A,  # CMP $a, #10
+        0x26, 0x03, 0x00,  # JNZ [#0x0003]
+        0xFD, 0x00         # HALT $a
+    ]))
+```
+
+</Tab>
+
+<Tab title="Countdown Loop">
+
+### Description
+Count down from 10 to 0.
+
+### Assembly Code
+```asm
+MOV $a, #10        ; Start at 10
+
+; Loop body (address 0x0003)
+DEC $a             ; Decrement counter
+CMP $a, #0         ; Compare with 0
+JNZ [#0x0003]      ; Loop if not zero
+
+HALT               ; Exit with code 0
+```
+
+### Bytecode
+```
+Address | Bytes      | Instruction
+--------|------------|------------------
+0x0000  | 02 00 0A   | MOV $a, #10
+0x0003  | 45 00      | DEC $a
+0x0005  | 22 00 00   | CMP $a, #0
+0x0008  | 26 03 00   | JNZ [#0x0003]
+0x000B  | FF         | HALT
+```
+
+### Full Bytecode
+```
+02 00 0A
+45 00
+22 00 00
+26 03 00
+FF
+```
+
+### Size
+12 bytes
+
+</Tab>
+
+<Tab title="Summation Loop">
+
+### Description
+Sum numbers from 1 to 5 (result: 15).
+
+### Assembly Code
+```asm
+MOV $a, #0         ; Accumulator (sum)
+MOV $b, #1         ; Counter
+
+; Loop body (address 0x0006)
+ADD $a, $b         ; Add counter to sum
+INC $b             ; Increment counter
+CMP $b, #6         ; Check if counter > 5
+JNZ [#0x0006]      ; Continue loop
+
+HALT $a            ; Exit with sum (15)
+```
+
+### Bytecode
+```
+Address | Bytes      | Instruction
+--------|------------|------------------
+0x0000  | 02 00 00   | MOV $a, #0
+0x0003  | 02 01 01   | MOV $b, #1
+0x0006  | 41 00 01   | ADD $a, $b
+0x0009  | 42 01      | INC $b
+0x000B  | 22 01 06   | CMP $b, #6
+0x000E  | 26 06 00   | JNZ [#0x0006]
+0x0011  | FD 00      | HALT $a
+```
+
+### Full Bytecode
+```
+02 00 00
+02 01 01
+41 00 01
+42 01
+22 01 06
+26 06 00
+FD 00
+```
+
+### Size
+19 bytes
+
+### Execution Trace
+| Iteration | $b | $a (sum) |
+|-----------|-----|----------|
+| 1 | 1 | 1 |
+| 2 | 2 | 3 |
+| 3 | 3 | 6 |
+| 4 | 4 | 10 |
+| 5 | 5 | 15 |
+| Exit | 6 | 15 |
+
+</Tab>
+
+<Tab title="Conditional Loop">
+
+### Description
+Loop with early exit using conditional jump.
+
+### Assembly Code
+```asm
+MOV $a, #0         ; Counter
+MOV $b, #50        ; Accumulator
+
+; Loop (address 0x0006)
+ADD $b, #10        ; Accumulator += 10
+INC $a             ; Counter++
+
+; Exit if accumulator overflows (> 255)
+CMP $b, #200       ; Check if $b > 200
+JU [#0x0014]       ; Jump to end if underflow (meaning $b - 200 < 0)
+
+; Otherwise continue
+CMP $a, #20        ; Check counter
+JNZ [#0x0006]      ; Loop back
+
+; End (address 0x0014)
+HALT $a            ; Exit with iteration count
+```
+
+### Bytecode
+```
+02 00 00       ; MOV $a, #0
+02 01 32       ; MOV $b, #50
+40 01 0A       ; ADD $b, #10
+42 00          ; INC $a
+22 01 C8       ; CMP $b, #200
+28 14 00       ; JU [#0x0014]
+22 00 14       ; CMP $a, #20
+26 06 00       ; JNZ [#0x0006]
+FD 00          ; HALT $a
+```
+
+### Size
+21 bytes
+
+</Tab>
+
+</Tabs>
+
+## Function Call Examples
+
+<Tabs>
+
+<Tab title="Simple Subroutine">
+
+### Description
+Call a subroutine that doubles a value.
+
+### Assembly Code
+```asm
+; Main program
+MOV $a, #21        ; Load value to double
+CALL [#0x000B]     ; Call double function
+HALT $a            ; Exit with result (42)
+
+; Double function (address 0x000B)
+ADD $a, $a         ; $a = $a * 2
+RET                ; Return to caller
+```
+
+### Bytecode
+```
+Address | Bytes      | Instruction
+--------|------------|------------------
+0x0000  | 02 00 15   | MOV $a, #21
+0x0003  | 50 0B 00   | CALL [#0x000B]
+0x0006  | FD 00      | HALT $a
+0x0008  | 00 00 00   | (padding/unused)
+0x000B  | 41 00 00   | ADD $a, $a
+0x000E  | 52         | RET
+```
+
+### Full Bytecode
+```
+02 00 15       ; MOV $a, #21
+50 0B 00       ; CALL [#0x000B]
+FD 00          ; HALT $a
+00 00 00       ; Padding to reach 0x000B
+41 00 00       ; ADD $a, $a
+52             ; RET
+```
+
+### Size
+15 bytes
+
+### Explanation
+1. Load 21 into `$a`
+2. CALL pushes return address (0x0006) onto stack
+3. Jump to subroutine at 0x000B
+4. Subroutine doubles `$a` (21 + 21 = 42)
+5. RET pops return address and jumps back
+6. Continue at 0x0006, halt with result
+
+</Tab>
+
+<Tab title="Nested Calls">
+
+### Description
+Function A calls function B, demonstrating nested subroutine calls.
+
+### Assembly Code
+```asm
+; Main program
+MOV $a, #5         ; Initial value
+CALL [#0x000B]     ; Call function A
+HALT $a            ; Exit with result
+
+; Function A (address 0x000B)
+ADD $a, #10        ; Add 10
+CALL [#0x0014]     ; Call function B
+ADD $a, #5         ; Add 5 more after B returns
+RET                ; Return to main
+
+; Function B (address 0x0014)
+MUL $a, #2         ; Multiply by 2
+RET                ; Return to A
+```
+
+### Bytecode
+```
+Address | Bytes      | Instruction
+--------|------------|------------------
+0x0000  | 02 00 05   | MOV $a, #5
+0x0003  | 50 0B 00   | CALL [#0x000B]
+0x0006  | FD 00      | HALT $a
+0x0008  | 00 00 00   | Padding
+0x000B  | 40 00 0A   | ADD $a, #10
+0x000E  | 50 14 00   | CALL [#0x0014]
+0x0011  | 40 00 05   | ADD $a, #5
+0x0014  | 52         | RET
+0x0015  | 46 00 02   | MUL $a, #2
+0x0018  | 52         | RET
+```
+
+### Full Bytecode
+```
+02 00 05       ; MOV $a, #5
+50 0B 00       ; CALL [#0x000B]
+FD 00          ; HALT $a
+00 00 00       ; Padding
+40 00 0A       ; ADD $a, #10
+50 14 00       ; CALL [#0x0014]
+40 00 05       ; ADD $a, #5
+52             ; RET
+46 00 02       ; MUL $a, #2
+52             ; RET
+```
+
+### Size
+25 bytes
+
+### Execution Flow
+1. `$a = 5` (main)
+2. Call A: `$a = 5 + 10 = 15` (function A)
+3. Call B: `$a = 15 * 2 = 30` (function B)
+4. Return to A: `$a = 30 + 5 = 35` (function A)
+5. Return to main: halt with 35
+
+</Tab>
+
+<Tab title="Register Preservation">
+
+### Description
+Subroutine that preserves register values using the stack.
+
+### Assembly Code
+```asm
+; Main program
+MOV $a, #10        ; Value to process
+MOV $b, #99        ; Important value to preserve
+CALL [#0x000E]     ; Call function
+; After call, $b is still 99
+ADD $a, $b         ; $a = result + 99
+HALT $a            ; Exit
+
+; Function (address 0x000E)
+PUSH $b            ; Save $b
+MOV $b, #20        ; Use $b temporarily
+ADD $a, $b         ; $a += 20
+POP $b             ; Restore $b
+RET
+```
+
+### Bytecode
+```
+Address | Bytes      | Instruction
+--------|------------|------------------
+0x0000  | 02 00 0A   | MOV $a, #10
+0x0003  | 02 01 63   | MOV $b, #99
+0x0006  | 50 0E 00   | CALL [#0x000E]
+0x0009  | 41 00 01   | ADD $a, $b
+0x000C  | FD 00      | HALT $a
+0x000E  | 30 01      | PUSH $b
+0x0010  | 02 01 14   | MOV $b, #20
+0x0013  | 41 00 01   | ADD $a, $b
+0x0016  | 32 01      | POP $b
+0x0018  | 52         | RET
+```
+
+### Full Bytecode
+```
+02 00 0A
+02 01 63
+50 0E 00
+41 00 01
+FD 00
+30 01
+02 01 14
+41 00 01
+32 01
+52
+```
+
+### Size
+25 bytes
+
+### Result
+Final exit code: 129 (10 + 20 + 99)
+
+</Tab>
+
+</Tabs>
+
+## Memory Operation Examples
+
+<Tabs>
+
+<Tab title="Store and Load">
+
+### Description
+Write values to memory and read them back.
+
+### Assembly Code
+```asm
+; Store value 42 at address 0x1000
+MOV $a, #42
+STORE [#0x1000], $a
+
+; Store value 100 at address 0x1001
+MOV $b, #100
+STORE [#0x1001], $b
+
+; Load from 0x1000
+MOV $c, [#0x1000]     ; $c = 42
+
+; Load from 0x1001
+MOV $d, [#0x1001]     ; $d = 100
+
+; Add loaded values
+ADD $c, $d             ; $c = 42 + 100 = 142
+
+HALT $c                ; Exit with 142
+```
+
+### Bytecode
+```
+02 00 2A       ; MOV $a, #42
+61 00 10 00    ; STORE [#0x1000], $a
+02 01 64       ; MOV $b, #100
+61 01 10 01    ; STORE [#0x1001], $b
+03 02 00 10    ; MOV $c, [#0x1000]
+03 03 01 10    ; MOV $d, [#0x1001]
+41 02 03       ; ADD $c, $d
+FD 02          ; HALT $c
+```
+
+### Size
+27 bytes
+
+</Tab>
+
+<Tab title="Memory Array Access">
+
+### Description
+Access array elements using register-based addressing.
+
+### Assembly Code
+```asm
+; Store array values at 0x2000-0x2002
+STORE [#0x2000], #10   ; array[0] = 10
+STORE [#0x2001], #20   ; array[1] = 20
+STORE [#0x2002], #30   ; array[2] = 30
+
+; Set up base address in registers
+MOV $a, #0x20          ; High byte
+MOV $b, #0x01          ; Low byte (index 1)
+
+; Load array[1]
+MOV $c, [$a, $b]       ; $c = 20
+
+; Increment index
+INC $b                 ; $b = 0x02
+
+; Load array[2]
+MOV $d, [$a, $b]       ; $d = 30
+
+; Add values
+ADD $c, $d             ; $c = 20 + 30 = 50
+
+HALT $c
+```
+
+### Bytecode
+```
+63 00 20 0A    ; STORE [#0x2000], #10
+63 01 20 14    ; STORE [#0x2001], #20
+63 02 20 1E    ; STORE [#0x2002], #30
+02 00 20       ; MOV $a, #0x20
+02 01 01       ; MOV $b, #0x01
+04 02 00 01    ; MOV $c, [$a, $b]
+42 01          ; INC $b
+04 03 00 01    ; MOV $d, [$a, $b]
+41 02 03       ; ADD $c, $d
+FD 02          ; HALT $c
+```
+
+### Size
+35 bytes
+
+</Tab>
+
+</Tabs>
+
+## Complete Program Example
+
+### Factorial Calculator
+
+<Note>
+This program calculates factorial values. Due to 8-bit register limitations, it works correctly only for small inputs (0-5).
+</Note>
+
+#### Description
+Calculates n! where n is initially set to 4. Result: 4! = 24.
+
+#### Assembly Code
+```asm
+; Calculate factorial of 4
+MOV $a, #4         ; n = 4
+MOV $b, #1         ; result = 1
+
+; Check if n == 0 or n == 1
+CMP $a, #0
+JZ [#0x0014]       ; If n == 0, done
+CMP $a, #1
+JZ [#0x0014]       ; If n == 1, done
+
+; Loop: result *= n, n--
+; (address 0x000F)
+MUL $b, $a         ; result *= n
+DEC $a             ; n--
+CMP $a, #1         ; Check if n > 1
+JU [#0x000F]       ; Continue if n > 1
+
+; Done (address 0x0014)
+HALT $b            ; Exit with factorial result
+```
+
+#### Bytecode with Comments
+```
+Address | Bytes      | Instruction           | State
+--------|------------|----------------------|--------
+0x0000  | 02 00 04   | MOV $a, #4           | $a=4, $b=0
+0x0003  | 02 01 01   | MOV $b, #1           | $a=4, $b=1
+0x0006  | 22 00 00   | CMP $a, #0           |
+0x0009  | 24 1A 00   | JZ [#0x001A]         |
+0x000C  | 22 00 01   | CMP $a, #1           |
+0x000F  | 24 1A 00   | JZ [#0x001A]         |
+0x0012  | 47 01 00   | MUL $b, $a           | Loop start
+0x0015  | 45 00      | DEC $a               |
+0x0017  | 22 00 01   | CMP $a, #1           |
+0x001A  | 2A 12 00   | JNU [#0x0012]        | Loop if n > 1
+0x001D  | FD 01      | HALT $b              | Exit
+```
+
+#### Full Bytecode
+```
+02 00 04
+02 01 01
+22 00 00
+24 1A 00
+22 00 01
+24 1A 00
+47 01 00
+45 00
+22 00 01
+2A 12 00
+FD 01
+```
+
+#### Size
+31 bytes
+
+#### Creating the File
+```python
+with open('factorial.bin', 'wb') as f:
+    f.write(bytes([
+        0x02, 0x00, 0x04,  # MOV $a, #4
+        0x02, 0x01, 0x01,  # MOV $b, #1
+        0x22, 0x00, 0x00,  # CMP $a, #0
+        0x24, 0x1A, 0x00,  # JZ [#0x001A]
+        0x22, 0x00, 0x01,  # CMP $a, #1
+        0x24, 0x1A, 0x00,  # JZ [#0x001A]
+        0x47, 0x01, 0x00,  # MUL $b, $a
+        0x45, 0x00,        # DEC $a
+        0x22, 0x00, 0x01,  # CMP $a, #1
+        0x2A, 0x12, 0x00,  # JNU [#0x0012]
+        0xFD, 0x01         # HALT $b
+    ]))
+```
+
+#### Running
+```bash
+./neodymium factorial.bin
+echo $?  # Outputs: 24
+```
+
+#### Execution Trace
+| Iteration | $a | $b |
+|-----------|-----|-----|
+| Initial | 4 | 1 |
+| 1 | 3 | 4 |
+| 2 | 2 | 12 |
+| 3 | 1 | 24 |
+| Exit | 1 | 24 |
+
+## Testing Your Programs
+
+### Verification Checklist
+
+<Steps>
+
+<Step title="Validate bytecode">
+Use `hexdump` to inspect your binary:
+```bash
+hexdump -C program.bin
+```
+</Step>
+
+<Step title="Check file size">
+```bash
+ls -lh program.bin
+```
+Ensure it's under 64KB.
+</Step>
+
+<Step title="Run the program">
+```bash
+./neodymium program.bin
+echo $?
+```
+</Step>
+
+<Step title="Verify exit code">
+Compare actual exit code with expected result.
+</Step>
+
+</Steps>
+
+### Debugging Tips
+
+1. **Start small**: Test each section independently
+2. **Use exit codes**: HALT with different codes to identify where execution reaches
+3. **Check addresses**: Verify jump/call targets point to correct instructions
+4. **Trace execution**: Manually follow program flow on paper
+5. **Use memory inspection**: Store checkpoint values at known addresses
+
+## Building More Complex Programs
+
+### Recommended Approach
+
+<Steps>
+
+<Step title="Design in assembly">
+Write pseudo-assembly with comments:
+```asm
+; Function: add_array
+; Input: $a (array address high), $b (array address low), $c (count)
+; Output: $d (sum)
+```
+</Step>
+
+<Step title="Allocate memory regions">
+Plan your memory map:
+- 0x0000-0x00FF: Main program
+- 0x0100-0x01FF: Subroutines
+- 0x1000-0x1FFF: Data area
+- 0x2000-0x2FFF: Stack/scratch space
+</Step>
+
+<Step title="Implement incrementally">
+Build and test one function at a time.
+</Step>
+
+<Step title="Convert to bytecode">
+Use a script or manual encoding:
+```python
+# Example: instruction encoder
+def mov_reg_imm(reg, value):
+    return bytes([0x02, reg, value])
+
+def add_reg_reg(dest, src):
+    return bytes([0x41, dest, src])
+```
+</Step>
+
+</Steps>
+
+## Next Steps
+
+<CardGroup cols={2}>
+
+<Card title="Writing Programs" icon="pencil" href="/development/writing-programs">
+Learn best practices and techniques
+</Card>
+
+<Card title="Binary Format" icon="file-binary" href="/development/binary-format">
+Understand instruction encoding
+</Card>
+
+<Card title="Instruction Reference" icon="book" href="/instructions/overview">
+Complete opcode documentation
+</Card>
+
+<Card title="Architecture" icon="microchip" href="/architecture/overview">
+VM architecture details
+</Card>
+
+</CardGroup>

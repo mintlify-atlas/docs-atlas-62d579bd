@@ -1,0 +1,230 @@
+---
+title: Installation
+description: Step-by-step guide to installing Neodymium VM
+---
+
+## Dependencies
+
+Before installing Neodymium VM, ensure your system meets the following requirements:
+
+### Required Software
+
+<CardGroup cols={2}>
+  <Card title="C++17 Compiler" icon="code">
+    Any compiler supporting the C++17 standard (GCC, Clang, etc.)
+  </Card>
+  
+  <Card title="CMake" icon="gear">
+    Version 3.31.6 or higher for build configuration
+  </Card>
+  
+  <Card title="GLFW" icon="window">
+    Version 3.4 or higher for window and input management
+  </Card>
+  
+  <Card title="OpenGL" icon="cube">
+    For graphics rendering (usually pre-installed)
+  </Card>
+</CardGroup>
+
+### System Requirements
+
+- **Operating System**: UNIX-based OS (Linux or macOS)
+- **RAM**: Minimum 128 KB available
+- **CPU**: At least 1 core
+- **Storage**: 8 MB free space
+
+<Warning>
+**Windows is not supported.** The source code explicitly checks for Windows and will refuse to compile or run (`src/main.cpp:1-17`). You must use a UNIX-based operating system.
+</Warning>
+
+## Installing Dependencies
+
+### On Ubuntu/Debian
+
+```bash
+sudo apt update
+sudo apt install build-essential cmake libglfw3-dev
+```
+
+### On macOS
+
+```bash
+brew install cmake glfw
+```
+
+### On Arch Linux
+
+```bash
+sudo pacman -S base-devel cmake glfw-x11
+```
+
+## Installation Steps
+
+<Steps>
+  <Step title="Clone the repository">
+    Clone the Neodymium VM repository from GitHub and navigate to the project directory:
+    
+    ```bash
+    git clone https://www.github.com/cr4t3/Neodymium.git
+    cd Neodymium
+    ```
+    
+    This downloads the complete source code and supporting files to your local machine.
+  </Step>
+  
+  <Step title="Create build directory">
+    Create a separate build directory to keep the build artifacts organized:
+    
+    ```bash
+    mkdir build
+    cd build
+    ```
+    
+    <Note>
+    Using a separate build directory is a CMake best practice that keeps your source tree clean.
+    </Note>
+  </Step>
+  
+  <Step title="Configure with CMake">
+    Generate the build system files using CMake:
+    
+    ```bash
+    cmake ..
+    ```
+    
+    This command:
+    - Detects your compiler and system configuration
+    - Verifies C++17 support is available
+    - Locates OpenGL and GLFW libraries
+    - Generates platform-specific build files
+    
+    The `CMakeLists.txt` configures the project with:
+    ```cmake
+    cmake_minimum_required(VERSION 3.31.6)
+    set(CMAKE_CXX_STANDARD 17)
+    find_package(OpenGL REQUIRED)
+    find_package(glfw3 3.4 REQUIRED)
+    ```
+  </Step>
+  
+  <Step title="Build the executable">
+    Compile the Neodymium VM executable:
+    
+    ```bash
+    cmake --build .
+    ```
+    
+    This compiles:
+    - `src/main.cpp` - Entry point and binary loader
+    - `src/modules/cpu.cpp` - CPU emulation and instruction execution
+    - `src/modules/ram.cpp` - Memory management
+    - `src/modules/stack.cpp` - Stack operations
+    - `src/modules/screen.cpp` - Virtual display
+    - Additional support modules
+    
+    The compiled binary will be named `neodymium` in the build directory.
+  </Step>
+  
+  <Step title="Verify installation">
+    Check that Neodymium VM is correctly installed by verifying the version:
+    
+    ```bash
+    ./neodymium --version
+    ```
+    
+    You should see output similar to:
+    ```
+    Neodymium VM v0.2.2 (build 5)
+    ```
+    
+    <Note>
+    The `--version` flag (or `-v`) is handled in `src/main.cpp:49-52` and displays the version constant defined at compile time.
+    </Note>
+  </Step>
+</Steps>
+
+## Installation Verification
+
+To fully verify your installation is working correctly:
+
+<CodeGroup>
+```bash Test version flag
+./neodymium --version
+# Expected: Neodymium VM v0.2.2 (build 5)
+```
+
+```bash Test without arguments
+./neodymium
+# Expected: Error - NO_FILE_ARG (requires a binary file)
+```
+
+```bash Test with non-existent file
+./neodymium test.bin
+# Expected: Error - FILE_NOT_FOUND (if test.bin doesn't exist)
+```
+</CodeGroup>
+
+## Troubleshooting
+
+### CMake can't find GLFW
+
+If CMake reports it cannot find GLFW:
+
+```bash
+# Install GLFW development files
+sudo apt install libglfw3-dev  # Ubuntu/Debian
+brew install glfw              # macOS
+```
+
+### C++17 compiler error
+
+If you see `C++17 is the standard version. Update to C++17 or higher` error:
+
+```bash
+# Update your compiler
+sudo apt install g++-9         # Ubuntu/Debian
+# or
+brew install gcc               # macOS
+```
+
+The version check is enforced at compile time (`src/main.cpp:7-9`):
+```cpp
+#if __cplusplus < 201703L
+#error "C++17 is the standard version. Update to C++17 or higher."
+#endif
+```
+
+### File size limit exceeded
+
+<Warning>
+Binary files larger than 64KB (0x10000 bytes) cannot be loaded. The VM will raise a FILE_TOO_BIG error (`src/main.cpp:59-61`). This is a hard limit due to the 16-bit addressing space.
+</Warning>
+
+## Optional: System-wide Installation
+
+To make `neodymium` available system-wide:
+
+```bash
+sudo cp neodymium /usr/local/bin/
+```
+
+Then you can run it from anywhere:
+
+```bash
+neodymium program.bin
+```
+
+## Next Steps
+
+Now that you have Neodymium VM installed:
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Learn how to run your first program
+  </Card>
+  
+  <Card title="Instruction Reference" icon="book">
+    Explore the complete instruction set
+  </Card>
+</CardGroup>

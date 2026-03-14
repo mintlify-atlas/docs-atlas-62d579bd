@@ -1,0 +1,154 @@
+---
+title: Introduction
+description: Overview of Neodymium VM - an open-source 8-bit virtual machine
+---
+
+## What is Neodymium VM?
+
+Neodymium VM is an open-source 8-bit virtual machine that simulates a complete computing environment including a CPU, RAM (up to 64KB), and an in-RAM stack. Built with C++17, it provides a minimalist yet powerful platform for virtualization, educational purposes, and simple program development.
+
+<Note>
+Neodymium VM is currently at version 0.2.2 (build 5) and under active development.
+</Note>
+
+## Key Features
+
+<CardGroup cols={2}>
+  <Card title="8-bit Architecture" icon="microchip">
+    Complete CPU simulation with 8 general-purpose registers ($a-$h) and a special "always zero" register
+  </Card>
+  
+  <Card title="64KB RAM" icon="memory">
+    Virtual RAM supporting up to 65,536 bytes (0x0000-0xFFFF) with direct memory addressing
+  </Card>
+  
+  <Card title="Hardware Stack" icon="layer-group">
+    Dedicated 256-byte stack in vRAM (0xCF00-0xCFFF) for PUSH, POP, CALL, and RET operations
+  </Card>
+  
+  <Card title="Virtual Screen" icon="display">
+    16x16 pixel framebuffer for graphical output powered by OpenGL and GLFW
+  </Card>
+</CardGroup>
+
+## Rich Instruction Set
+
+Neodymium VM supports a comprehensive set of operations:
+
+- **Data Movement**: MOV with immediate values, registers, and memory addressing
+- **Arithmetic**: ADD, SUB, MUL, DIV, INC, DEC, PWR, SQRT, MOD
+- **Logic**: AND, NOT, bitwise operations
+- **Control Flow**: JMP, conditional jumps (JZ, JNZ, JU, JNU, JO, JNO)
+- **Stack Operations**: PUSH, POP, CALL, RET
+- **Memory Operations**: STORE with flexible addressing modes
+- **System**: HALT, NOP
+
+## Use Cases
+
+### Educational Platform
+
+Perfect for learning computer architecture, assembly programming, and understanding how CPUs execute instructions at a fundamental level.
+
+### Virtualization
+
+Run sandboxed 8-bit programs in a controlled environment with predictable behavior and resource constraints.
+
+### Retro Computing
+
+Experiment with low-level programming techniques and create programs reminiscent of classic 8-bit computing era.
+
+### Algorithm Development
+
+Test and validate algorithms in a simplified environment before implementing them in more complex systems.
+
+## System Architecture
+
+The VM consists of several interconnected components:
+
+```
+┌─────────────────────────────────────┐
+│           Neodymium VM              │
+├─────────────────────────────────────┤
+│  CPU                                │
+│  ├─ 8 Registers ($a-$h)            │
+│  ├─ Always Zero Register ($ff)     │
+│  ├─ Flags (zero, overflow,         │
+│  │   underflow)                     │
+│  └─ Program Counter                 │
+├─────────────────────────────────────┤
+│  RAM (64KB)                         │
+│  ├─ Program Code (0x0000-0xCEFF)  │
+│  ├─ Stack (0xCF00-0xCFFF)         │
+│  └─ General Purpose                 │
+├─────────────────────────────────────┤
+│  Screen (16x16 pixels)              │
+│  └─ Framebuffer in vRAM             │
+└─────────────────────────────────────┘
+```
+
+### CPU Architecture
+
+The CPU (`src/modules/cpu.h:7-30`) implements a fetch-decode-execute cycle with:
+
+- **8 general-purpose registers**: Accessible via bytes 0x00-0x07
+- **Status flags**: Zero, overflow, and underflow for conditional operations
+- **Program counter**: Tracks current execution position in RAM
+
+### Memory Management
+
+The RAM module (`src/modules/ram.h:4-15`) provides:
+
+- 64KB addressable memory space
+- 16-bit addressing for full memory range access
+- Direct read/write operations
+- Program counter management
+
+### Virtual Display
+
+The integrated screen (`src/modules/screen.h:10-19`) offers:
+
+- 16x16 pixel display (256 pixels total)
+- 32x zoom factor for visibility
+- OpenGL-accelerated rendering via GLFW
+- Framebuffer mapped to vRAM for direct pixel manipulation
+
+## Minimal Requirements
+
+Neodymium VM is designed to be lightweight:
+
+- **RAM**: 128 KB
+- **CPU**: 1 core
+- **Storage**: 8 MB
+
+<Warning>
+Windows is currently **not supported**. Neodymium VM requires a UNIX-based operating system (Linux or macOS). Attempting to compile or run on Windows will result in an OS_UNSUPPORTED error (`src/main.cpp:11-17`).
+</Warning>
+
+## What's Next?
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Get Neodymium VM installed on your system
+  </Card>
+  
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Run your first program in minutes
+  </Card>
+</CardGroup>
+
+## Roadmap
+
+Upcoming features and improvements:
+
+- [x] Virtual screen implementation
+- [x] Extended instruction set
+- [ ] C++ assembler for easier program development
+- [ ] Unit testing framework
+- [ ] Example binary programs
+- [ ] Virtual keyboard support
+- [ ] ROM loading from files
+- [ ] Static HDD file support
+
+## License
+
+Neodymium VM is licensed under the GNU GPLv3 License. Copyright (C) 2026 Crate.

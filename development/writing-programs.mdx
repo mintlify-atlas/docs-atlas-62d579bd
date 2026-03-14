@@ -1,0 +1,326 @@
+---
+title: Writing Programs
+description: Learn how to write programs for Neodymium VM
+---
+
+## Overview
+
+Neodymium VM programs are written as raw binary files containing opcodes and operands. Understanding the architecture, registers, and instruction set is essential for effective programming.
+
+## Program Structure
+
+### Memory Layout
+
+Neodymium VM provides 64KB (0x0000-0xFFFF) of addressable RAM with specific regions:
+
+- **Program Code**: 0x0000-0x9FFF (general program area)
+- **Screen Memory**: 0xA000-0xCEFF (video RAM)
+- **Stack**: 0xCF00-0xCFFF (256 bytes)
+- **Upper Memory**: 0xD000-0xFFFF (available for data)
+
+<Note>
+Your program binary is loaded starting at address 0x0000. The program counter (PC) begins execution from this address.
+</Note>
+
+### File Size Limit
+
+<Warning>
+Binary files must not exceed 64KB (0x10000 bytes). Files larger than this limit will be rejected by the VM.
+</Warning>
+
+## Working with Registers
+
+### Available Registers
+
+Neodymium VM has 8 general-purpose 8-bit registers:
+
+| Register | Address | Usage |
+|----------|---------|-------|
+| $a | 0x00 | General purpose |
+| $b | 0x01 | General purpose |
+| $c | 0x02 | General purpose |
+| $d | 0x03 | General purpose |
+| $e | 0x04 | General purpose |
+| $f | 0x05 | General purpose |
+| $g | 0x06 | General purpose |
+| $h | 0x07 | General purpose |
+| $zero | 0xFF | Always zero (read-only) |
+
+### Special Register: $zero
+
+The `$zero` register (0xFF) is always zero and is useful for:
+- Clearing registers: `MOV $a, $zero`
+- Memory addressing with single-register offset: `MOV $a, [$b, $zero]`
+- Conditional operations requiring a zero value
+
+### Register Operations
+
+<Steps>
+
+<Step title="Load immediate values">
+Use `MOV` to load constant values into registers:
+
+```asm
+MOV $a, #42    ; Load decimal 42 into $a
+MOV $b, #0xFF  ; Load 255 into $b
+```
+
+Bytecode: `02 00 2A 02 01 FF`
+</Step>
+
+<Step title="Copy between registers">
+Transfer values between registers:
+
+```asm
+MOV $c, $a     ; Copy $a to $c
+```
+
+Bytecode: `01 02 00`
+</Step>
+
+<Step title="Perform arithmetic">
+Arithmetic operations modify the destination register:
+
+```asm
+ADD $a, #10    ; $a = $a + 10
+MUL $b, $c     ; $b = $b * $c
+```
+
+Bytecode: `40 00 0A 47 01 02`
+</Step>
+
+</Steps>
+
+## Memory Addressing
+
+### Direct Addressing
+
+Load or store using a 16-bit immediate address:
+
+```asm
+MOV $a, [#0x1000]      ; Load from address 0x1000
+STORE [#0x2000], $b    ; Store $b to address 0x2000
+```
+
+<Note>
+Addresses are encoded in **little-endian** format. Address 0x1000 is encoded as `00 10`.
+</Note>
+
+### Indirect Addressing
+
+Use two registers to form a 16-bit address:
+
+```asm
+MOV $a, [$b, $c]       ; Load from address formed by $b (high) and $c (low)
+STORE [$d, $e], $f     ; Store $f to address formed by $d (high) and $e (low)
+```
+
+The first register holds the high byte, the second holds the low byte.
+
+### Example: Accessing Sequential Memory
+
+```asm
+; Read from address 0x1234
+MOV $a, #0x12          ; High byte
+MOV $b, #0x34          ; Low byte
+MOV $c, [$a, $b]       ; Load value at 0x1234 into $c
+
+; Increment address and read next byte
+INC $b                 ; Now address is 0x1235
+MOV $d, [$a, $b]       ; Load value at 0x1235 into $d
+```
+
+## CPU Flags
+
+Arithmetic and comparison operations set CPU flags:
+
+- **Zero (Z)**: Set when result equals 0
+- **Overflow (O)**: Set when result > 255
+- **Underflow (U)**: Set when result < 0
+
+### Using Flags for Control Flow
+
+```asm
+CMP $a, #10            ; Compare $a with 10 ($a - 10)
+JZ [#0x0100]           ; Jump to 0x0100 if equal (zero flag set)
+JU [#0x0200]           ; Jump to 0x0200 if $a < 10 (underflow set)
+```
+
+## Creating Subroutines
+
+<Steps>
+
+<Step title="Understanding CALL and RET">
+The `CALL` instruction pushes the return address (next instruction) onto the stack and jumps to the subroutine. `RET` pops the return address and jumps back.
+</Step>
+
+<Step title="Define your subroutine">
+Place subroutine code at a known address:
+
+```asm
+; Main program starts at 0x0000
+MOV $a, #5
+MOV $b, #10
+CALL [#0x0100]         ; Call subroutine at 0x0100
+HALT
+
+; Subroutine at 0x0100
+; Adds $a and $b, result in $a
+ADD $a, $b
+RET
+```
+</Step>
+
+<Step title="Preserve registers if needed">
+Use the stack to save and restore register values:
+
+```asm
+; Subroutine that preserves $c
+PUSH $c                ; Save $c
+MOV $c, #20
+; ... do work with $c ...
+POP $c                 ; Restore $c
+RET
+```
+</Step>
+
+</Steps>
+
+### Stack Management
+
+<Warning>
+The stack is limited to 256 bytes (0xCF00-0xCFFF). Deep nesting or excessive PUSH operations can overflow the stack.
+</Warning>
+
+## Best Practices
+
+### 1. Plan Your Memory Layout
+
+Before writing, decide where to place:
+- Code segments
+- Data tables
+- Variables
+- Subroutines
+
+### 2. Use Meaningful Register Conventions
+
+Establish conventions for register usage:
+- Use `$a` for return values
+- Use `$h` as a temporary register
+- Preserve certain registers across calls
+
+### 3. Comment Your Bytecode
+
+When hand-crafting binary, maintain a parallel assembly file with comments:
+
+```asm
+; Initialize counter
+02 00 00      ; MOV $a, #0
+
+; Loop body
+42 00         ; INC $a
+22 00 0A      ; CMP $a, #10
+26 00 03      ; JNZ [#0x0003]  ; Loop back
+
+FF            ; HALT
+```
+
+### 4. Test Incrementally
+
+Build programs incrementally:
+1. Start with simple register operations
+2. Add arithmetic and logic
+3. Introduce jumps and loops
+4. Add subroutines last
+
+### 5. Handle Edge Cases
+
+<CodeGroup>
+
+```asm Division by Zero
+; Check before dividing
+CMP $b, #0
+JZ [#error_handler]
+DIV $a, $b
+```
+
+```asm Overflow Detection
+ADD $a, $b
+JO [#overflow_handler]  ; Jump if overflow occurred
+```
+
+```asm Loop Bounds
+; Ensure loop counter doesn't wrap
+INC $a
+JO [#reset_counter]     ; Handle wraparound
+```
+
+</CodeGroup>
+
+### 6. Optimize for Size
+
+Choose compact instruction variants:
+- Use immediate operands when possible (3 bytes vs 2 bytes)
+- Use `INC`/`DEC` instead of `ADD`/`SUB` with #1
+- Reuse register values instead of reloading
+
+## Complete Program Template
+
+Here's a template structure for Neodymium programs:
+
+```asm
+; ============================================
+; PROGRAM: [Name]
+; DESCRIPTION: [What it does]
+; MEMORY MAP:
+;   0x0000-0x00FF: Main program
+;   0x0100-0x01FF: Subroutines
+;   0x1000-0x10FF: Data area
+; ============================================
+
+; --- INITIALIZATION ---
+MOV $a, #0             ; Initialize variables
+MOV $b, #0
+
+; --- MAIN LOGIC ---
+; ... your code here ...
+
+; --- SUBROUTINES ---
+; (Place at fixed addresses)
+
+; --- DATA SECTION ---
+; (Constants and variables)
+
+; --- TERMINATION ---
+HALT                   ; Exit with code 0
+```
+
+## Debugging Tips
+
+1. **Use HALT with exit codes**: `HALT $a` or `HALT #1` to indicate where execution stopped
+2. **Store checkpoints**: Write register values to memory at key points
+3. **Start simple**: Test instructions individually before combining
+4. **Verify addresses**: Double-check jump and call targets
+5. **Check flag behavior**: Understand which operations set which flags
+
+## Next Steps
+
+<CardGroup cols={2}>
+
+<Card title="Binary Format" icon="file-binary" href="/development/binary-format">
+Learn how to encode instructions into binary format
+</Card>
+
+<Card title="Examples" icon="code" href="/development/examples">
+See complete working programs with explanations
+</Card>
+
+<Card title="Instruction Reference" icon="book" href="/instructions/overview">
+Detailed reference for all opcodes
+</Card>
+
+<Card title="Architecture" icon="microchip" href="/architecture/overview">
+Understand the VM's internal architecture
+</Card>
+
+</CardGroup>

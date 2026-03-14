@@ -1,0 +1,257 @@
+---
+title: Memory Map
+description: Complete memory layout for Neodymium VM
+---
+
+The Neodymium VM provides a 64KB address space (0x0000 - 0xFFFF) with specific regions allocated for different purposes.
+
+## Memory Layout Overview
+
+| Address Range | Size | Purpose | Access |
+|---------------|------|---------|--------|
+| `0x0000` - `0x9FFF` | 40KB | Free RAM | Read/Write |
+| `0xA000` - `0xCEFF` | ~12KB | Screen Memory | Read/Write |
+| `0xCF00` - `0xCFFF` | 256 bytes | Stack | Read/Write |
+| `0xD000` - `0xFFFF` | 12KB | Free RAM | Read/Write |
+
+<Note>
+The total addressable memory is 65,536 bytes (64KB). All memory is readable and writable, but certain regions have special purposes.
+</Note>
+
+## Memory Regions
+
+<Accordion title="Free RAM (0x0000 - 0x9FFF)">
+
+### Lower Free RAM
+- **Address Range**: `0x0000` - `0x9FFF`
+- **Size**: 40,960 bytes (40KB)
+- **Purpose**: General program code and data
+
+ This is the primary region for storing:
+- Program instructions (typically starting at `0x0000`)
+- Static data and constants
+- Global variables
+- Heap allocations
+
+### Example Usage
+
+```asm
+; Program typically starts at 0x0000
+.org 0x0000
+    MOV $a, 0x42
+    CALL [init]
+    ; ... program code ...
+
+; Data section elsewhere in free RAM
+.org 0x1000
+data:
+    .byte 0x48, 0x65, 0x6C, 0x6C, 0x6F  ; "Hello"
+```
+
+</Accordion>
+
+<Accordion title="Screen Memory (0xA000+)">
+
+### Video RAM
+- **Start Address**: `0xA000` (defined as `SCREEN_ADDRESS` in cpu.cpp:11)
+- **Size**: ~12KB (until `0xCEFF`)
+- **Purpose**: Display framebuffer
+
+The screen memory is directly mapped to the display output. Writing to this region updates the screen.
+
+#### Screen Specifications
+- **Dimensions**: 16x16 pixels (from screen.h:5-6)
+- **Color Depth**: 8-bit per pixel (256 colors)
+- **Total Pixels**: 256 pixels
+- **Framebuffer Size**: 256 bytes minimum
+
+### Memory Layout
+
+```
+0xA000: Pixel (0,0)   - Top-left corner
+0xA001: Pixel (1,0)
+0xA002: Pixel (2,0)
+...
+0xA00F: Pixel (15,0)  - Top-right corner
+0xA010: Pixel (0,1)   - Second row starts
+...
+0xA0FF: Pixel (15,15) - Bottom-right corner
+```
+
+### Example: Drawing to Screen
+
+```asm
+; Set pixel at (0,0) to white (0xFF)
+MOV $a, 0xA0        ; High byte of screen address
+MOV $b, 0x00        ; Low byte
+STORE [$a,$b], 0xFF ; Write white pixel
+
+; Set pixel at (5,3) to red
+; Offset = 3 * 16 + 5 = 53 (0x35)
+MOV $b, 0x35
+STORE [$a,$b], 0xE0 ; Write red pixel (assuming 0xE0 is red)
+```
+
+<Note>
+The screen is updated automatically by the CPU's `tick()` method (cpu.cpp:525). Changes to screen memory are reflected on the display.
+</Note>
+
+</Accordion>
+
+<Accordion title="Stack (0xCF00 - 0xCFFF)">
+
+### Stack Memory
+- **Address Range**: `0xCF00` - `0xCFFF`
+- **Size**: 256 bytes
+- **Start Address**: `0xCF00` (defined as `STACK_ADDRESS` in cpu.cpp:10)
+- **Growth Direction**: Downward (from `0xCFFF` toward `0xCF00`)
+
+The stack is used for:
+- Temporary storage via `PUSH`/`POP` instructions
+- Return addresses for `CALL`/`RET` instructions
+- Register preservation
+
+### Stack Operations
+
+```asm
+; Push values onto stack
+PUSH $a             ; Stack grows downward
+PUSH $b
+PUSH 0x42           ; Push immediate value
+
+; Pop in reverse order
+POP $c              ; $c = 0x42
+POP $b              ; Restore $b
+POP $a              ; Restore $a
+```
+
+### Stack and Function Calls
+
+```asm
+; CALL automatically pushes 16-bit return address
+CALL [subroutine]   ; Pushes PC to stack (2 bytes)
+
+; ... subroutine code ...
+
+; RET pops return address and jumps
+RET                 ; Pops 16-bit address from stack
+```
+
+<Warning>
+The stack has a fixed size of 256 bytes. Deep recursion or excessive register preservation can cause stack overflow, leading to undefined behavior. Each `CALL` uses 2 bytes for the return address.
+</Warning>
+
+### Stack Capacity Calculation
+
+- Maximum stack depth: 256 bytes
+- Each `PUSH`: 1 byte
+- Each `CALL`: 2 bytes (16-bit return address)
+- Maximum nested calls: ~128 (if no other stack usage)
+- Practical limit: Much lower with register preservation
+
+</Accordion>
+
+<Accordion title="Upper Free RAM (0xD000 - 0xFFFF)">
+
+### Upper Free RAM
+- **Address Range**: `0xD000` - `0xFFFF`
+- **Size**: 12,288 bytes (12KB)
+- **Purpose**: Additional program data
+
+This region can be used for:
+- Extended data storage
+- Dynamic allocations
+- Buffers and temporary data
+- Additional code segments
+
+### Example Usage
+
+```asm
+; Use upper RAM for large data buffer
+.org 0xD000
+buffer:
+    .space 1024     ; 1KB buffer for data
+
+; Access the buffer
+MOV $a, 0xD0
+MOV $b, 0x00
+MOV $c, 0xFF
+STORE [$a,$b], $c   ; buffer[0] = 0xFF
+```
+
+</Accordion>
+
+## Memory Access Examples
+
+### Direct Memory Access
+
+```asm
+; Load from immediate address
+MOV $a, [0x1000]    ; $a = memory[0x1000]
+
+; Store to immediate address
+STORE [0x1000], 0x42
+```
+
+### Indirect Memory Access
+
+```asm
+; Form address in registers
+MOV $a, 0x10        ; High byte
+MOV $b, 0x00        ; Low byte
+
+; Load using register pair
+MOV $c, [$a,$b]     ; $c = memory[0x1000]
+
+; Store using register pair
+STORE [$a,$b], 0x42 ; memory[0x1000] = 0x42
+```
+
+### Pointer Arithmetic
+
+```asm
+; Iterate through memory
+MOV $a, 0xD0        ; Base address high
+MOV $b, 0x00        ; Offset = 0
+
+loop:
+    STORE [$a,$b], 0x00  ; Clear byte
+    INC $b               ; Next byte
+    CMP $b, 0x00         ; Check if wrapped
+    JNZ [loop]           ; Continue if not done
+```
+
+## Memory Implementation
+
+From `cpu.cpp:34`, memory is initialized during CPU construction:
+
+```cpp
+CPU::CPU()
+: ram(RAM()), 
+  stack(Stack(&(ram.memory[STACK_ADDRESS]))),  // Stack at 0xCF00
+  screen(Screen(&(ram.memory[SCREEN_ADDRESS]))) // Screen at 0xA000
+```
+
+The stack and screen are mapped directly into the main RAM array, allowing both dedicated access through their respective modules and direct memory access through load/store instructions.
+
+## Best Practices
+
+<CardGroup cols={2}>
+
+<Card title="Code Organization" icon="code">
+Place program code in lower RAM (0x0000+) and data structures in upper RAM to avoid conflicts.
+</Card>
+
+<Card title="Stack Management" icon="layer-group">
+Keep function call depth shallow and minimize register preservation to avoid stack overflow.
+</Card>
+
+<Card title="Screen Access" icon="tv">
+Batch screen updates when possible for better performance. The screen updates every CPU tick.
+</Card>
+
+<Card title="Memory Alignment" icon="align-left">
+While not required, organizing data on even boundaries can improve code readability.
+</Card>
+
+</CardGroup>

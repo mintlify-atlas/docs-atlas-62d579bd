@@ -1,0 +1,145 @@
+---
+title: Registers
+description: CPU register reference for Neodymium VM
+---
+
+The Neodymium VM CPU provides a set of general-purpose registers for computation and data manipulation.
+
+## General Purpose Registers
+
+The CPU has **8 general-purpose registers** that can store 8-bit values (0-255):
+
+| Register | Address | Description |
+|----------|---------|-------------|
+| `$a` | `0x00` | General purpose register A |
+| `$b` | `0x01` | General purpose register B |
+| `$c` | `0x02` | General purpose register C |
+| `$d` | `0x03` | General purpose register D |
+| `$e` | `0x04` | General purpose register E |
+| `$f` | `0x05` | General purpose register F |
+| `$g` | `0x06` | General purpose register G |
+| `$h` | `0x07` | General purpose register H |
+
+All registers are initialized to `0` when the CPU starts.
+
+## Special Register: Always Zero
+
+The VM provides a special read-only register at address `0xFF`:
+
+| Register | Address | Description |
+|----------|---------|-------------|
+| Always Zero | `0xFF` | Always returns 0, writes are ignored |
+
+<Note>
+The always-zero register is particularly useful when forming memory addresses where one component should be zero, or when you need a constant zero value without modifying other registers.
+</Note>
+
+### Example Usage
+
+```asm
+; Use always-zero register for address formation
+MOV $a, 0xA0        ; High byte of address
+MOV $b, [$a,0xFF]   ; Load from 0xA000 (low byte is 0)
+
+; Push zero without affecting registers
+PUSH 0xFF           ; Push 0 onto stack
+```
+
+## Register Usage Conventions
+
+While all general-purpose registers are functionally identical, following these conventions can improve code readability:
+
+<Accordion title="Common Patterns">
+
+### Function Arguments
+- `$a`, `$b` - First and second function arguments
+- `$c`, `$d` - Third and fourth arguments
+
+### Return Values
+- `$a` - Primary return value
+- `$b` - Secondary return value (if needed)
+
+### Address Formation
+- `$x`, `$y` - Often used as high and low bytes of 16-bit addresses
+- Example: `[$e,$f]` forms a memory address
+
+### Temporary Storage
+- `$g`, `$h` - Commonly used for temporary calculations
+
+</Accordion>
+
+## Register Operations Examples
+
+### Basic Register Usage
+
+```asm
+; Load immediate value
+MOV $a, 0x42        ; $a = 66
+
+; Copy between registers
+MOV $b, $a          ; $b = $a
+
+; Arithmetic on registers
+ADD $a, $b          ; $a = $a + $b
+MUL $c, 0x02        ; $c = $c * 2
+```
+
+### Using Registers for Memory Access
+
+```asm
+; Form 16-bit address in two registers
+MOV $a, 0xA0        ; High byte
+MOV $b, 0x00        ; Low byte
+
+; Load from memory using register pair
+MOV $c, [$a,$b]     ; $c = memory[0xA000]
+
+; Store to memory using register pair
+MOV $d, 0xFF        ; Value to store
+STORE [$a,$b], $d   ; memory[0xA000] = 0xFF
+```
+
+### Register Preservation in Functions
+
+```asm
+; Save registers before function
+PUSH $a
+PUSH $b
+
+; Function body uses $a and $b
+MOV $a, 0x10
+ADD $a, $b
+
+; Restore registers before return
+POP $b
+POP $a
+RET
+```
+
+<Note>
+Since the stack is only 256 bytes, be mindful of how many registers you preserve. Only save registers that the caller expects to remain unchanged.
+</Note>
+
+## Register Implementation Details
+
+From the CPU implementation in `cpu.h:11` and `cpu.cpp:36`:
+
+```cpp
+bytes registers;                    // Array of 8 bytes (cpu.h:11)
+registers = new byte[REGISTERS]();  // Initialized to 0 (cpu.cpp:36)
+```
+
+Register addressing is handled by `get_register_by_address()` (cpu.cpp:14-19):
+
+```cpp
+byte* CPU::get_register_by_address(byte addr)
+{
+    if (addr == 0xff) return &ALWAYS_ZERO;  // Special case
+    if(addr >= REGISTERS) raise(Errors::SIGSEGV);  // Invalid register
+    return &registers[addr];
+}
+```
+
+<Warning>
+Attempting to access a register address greater than `0x07` (except `0xFF`) will cause a segmentation fault error and terminate the program.
+</Warning>

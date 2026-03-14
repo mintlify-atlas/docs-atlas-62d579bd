@@ -1,0 +1,280 @@
+---
+title: 'CPU Architecture'
+description: 'Deep dive into the Neodymium VM processor design'
+---
+
+## Overview
+
+The Neodymium CPU is an 8-bit processor with 8 general-purpose registers, three status flags, and support for over 40 distinct opcodes. It executes bytecode instructions fetched from RAM and manages program flow through flag-based conditional jumps.
+
+## Registers
+
+The CPU provides 8 general-purpose registers accessible through addresses `0x00` through `0x07`:
+
+<ParamField path="$a" type="byte">Register A (address 0x00)</ParamField>
+<ParamField path="$b" type="byte">Register B (address 0x01)</ParamField>
+<ParamField path="$c" type="byte">Register C (address 0x02)</ParamField>
+<ParamField path="$d" type="byte">Register D (address 0x03)</ParamField>
+<ParamField path="$e" type="byte">Register E (address 0x04)</ParamField>
+<ParamField path="$f" type="byte">Register F (address 0x05)</ParamField>
+<ParamField path="$g" type="byte">Register G (address 0x06)</ParamField>
+<ParamField path="$h" type="byte">Register H (address 0x07)</ParamField>
+
+### Special Register: Always Zero
+
+The CPU includes a special read-only register at address `0xFF` that always returns zero:
+
+```cpp
+byte* CPU::get_register_by_address(byte addr)
+{
+    if (addr == 0xff) return &ALWAYS_ZERO;
+    if(addr >= REGISTERS) raise(Errors::SIGSEGV);
+    return &registers[addr];
+};
+```
+
+From `src/modules/cpu.cpp:14-19`, this register is useful for addressing modes where you need a guaranteed zero value.
+
+<Note>
+The ALWAYS_ZERO register can be written to, but writes are discarded. It always reads as zero.
+</Note>
+
+## Status Flags
+
+The CPU maintains three status flags that are updated by arithmetic and comparison operations:
+
+### Zero Flag
+```cpp
+bool zero; // Indicates if last value is equal to zero
+```
+Set when an operation result equals zero. Used by `JZ` (Jump if Zero) and `JNZ` (Jump if Not Zero) instructions.
+
+### Underflow Flag
+```cpp
+bool underflow; // Indicates if last value is under 0 and had to wrap around to 255
+```
+Set when an operation produces a negative result that wraps to 255. Used by `JU` (Jump if Underflow) and `JNU` instructions.
+
+### Overflow Flag
+```cpp
+bool overflow; // Indicate if last value is over 255 and had to wrap around to 0
+```
+Set when an operation exceeds 255 and wraps to 0. Used by `JO` (Jump if Overflow) and `JNO` instructions.
+
+## Flag Update Logic
+
+Flags are automatically updated by arithmetic operations through the `update_flags_with_number()` method:
+
+```cpp
+void CPU::update_flags_with_number(int64_t num)
+{
+    overflow    = num > 255;
+    zero        = num == 0;
+    underflow   = num < 0; 
+}
+```
+
+From `src/modules/cpu.cpp:26-31`, operations compute results in 64-bit signed integers to detect overflow/underflow before truncating to 8 bits.
+
+## Instruction Execution
+
+### The Tick Method
+
+The `tick()` method is the heart of the CPU. It fetches, decodes, and executes a single instruction:
+
+```cpp
+int CPU::tick() {
+    byte opcode = ram.next();
+
+    switch (opcode) {
+        case 0x00: {return -1;} // NOP
+        case 0x01: { // MOV $x, $y
+            byte* register_x = get_next_as_register();
+            byte* register_y = get_next_as_register();
+            
+            *register_x = *register_y;
+            return -1;
+        }
+        // ... more opcodes ...
+    }
+}
+```
+
+See the full implementation in `src/modules/cpu.cpp:39-516`.
+
+### Return Values
+
+The `tick()` method returns:
+- `-1`: Instruction executed successfully, continue execution
+- `0` or positive: HALT instruction encountered, value is exit code
+
+## Instruction Categories
+
+The CPU supports several categories of instructions:
+
+### Data Movement
+```cpp
+case 0x01: { // MOV $x, $y
+    byte* register_x = get_next_as_register();
+    byte* register_y = get_next_as_register();
+    *register_x = *register_y;
+    return -1;
+}
+```
+
+Opcodes: `0x01-0x04` for MOV variants (register, immediate, memory)
+
+### Arithmetic Operations
+```cpp
+case 0x40: { // ADD $x, #0
+    byte* register_x = get_next_as_register();
+    byte immediate = ram.next();
+    
+    int64_t result = (int64_t)*register_x + (int64_t)immediate;
+    update_flags_with_number(result);
+    
+    *register_x = (byte)result;
+    return -1;
+}
+```
+
+Opcodes: `0x40-0x4f` for ADD, SUB, MUL, DIV, PWR, SQRT, MOD
+
+### Logical Operations
+```cpp
+case 0x10: { // NOT $x
+    byte* register_x = get_next_as_register();
+    *register_x = ~(*register_x);
+    return -1;
+}
+```
+
+Opcodes: `0x10-0x12` for NOT and AND variants
+
+### Control Flow
+```cpp
+case 0x20: { // JMP [#0]
+    uint16_t immediate = ram.next_16bit_immediate();
+    ram.pc = immediate;
+    return -1;
+}
+```
+
+Opcodes:
+- `0x20-0x21`: Unconditional jumps (JMP)
+- `0x24-0x2f`: Conditional jumps (JZ, JNZ, JU, JNU, JO, JNO)
+- `0x50-0x52`: Subroutine calls (CALL, RET)
+
+### Stack Operations
+```cpp
+case 0x30: { // PUSH $x
+    byte* register_x = get_next_as_register();
+    stack.push(*register_x);
+    return -1;
+}
+```
+
+Opcodes: `0x30-0x32` for PUSH and POP
+
+### Memory Operations
+```cpp
+case 0x60: { // STORE [$x,$y], $z
+    uint16_t addr = bytes_to_uint16(
+        *get_next_as_register(),
+        *get_next_as_register()
+    );
+    byte* register_z = get_next_as_register();
+
+    ram.write(addr, *register_z);
+    return -1;
+}
+```
+
+Opcodes: `0x60-0x63` for STORE variants
+
+## Special Instructions
+
+### Fast Square Root (Quake III Algorithm)
+
+The CPU includes the famous Quake III fast inverse square root:
+
+```cpp
+case 0x4c: { // SQRT $x
+    byte* register_x = get_next_as_register();
+    
+    long i;
+    float x2, y;
+    
+    x2 = (float)*register_x * 0.5F;
+    y = (float)*register_x;
+    i = * (long*)&y;
+    i = 0x5f3759df - (i >> 1);
+    y = * (float*)&i;
+    y = y * (1.5F - (x2 * y * y));
+    
+    *register_x = (byte)round(1/y);
+    
+    overflow    = false;
+    underflow   = false;
+    zero        = (*register_x == 0);
+    return -1;
+}
+```
+
+From `src/modules/cpu.cpp:384-405`.
+
+<Warning>
+Opcode `0x4c` uses the fast approximation algorithm, while `0x4d` (FSQRT) uses the standard `sqrt()` function for accuracy.
+</Warning>
+
+### Power Operations
+
+Power operations use logarithms to detect overflow before computation:
+
+```cpp
+case 0x4a: { // PWR $x, #0
+    byte* register_x = get_next_as_register();
+    byte immediate = ram.next();
+    
+    if (immediate == 0 || *register_x == 0) {
+        raise(Errors::SIGABRT);
+    }
+    
+    double pow_size = (double)immediate * log((double)*register_x);
+    
+    overflow    = (pow_size > BYTE_LN);
+    underflow   = false;
+    zero        = false;
+    
+    double result = pow((double)*register_x, (double)immediate);
+    *register_x = (byte)result;
+    return -1;
+}
+```
+
+From `src/modules/cpu.cpp:338-360`. `BYTE_LN` is defined as `5.54` (the natural log of 255).
+
+## The Run Loop
+
+The main execution loop continues until a HALT instruction:
+
+```cpp
+int CPU::run() {
+    while (true) {
+        int res = tick();
+        if (res != -1) {
+            return res;
+        }
+
+        screen.tick();
+    }
+}
+```
+
+From `src/modules/cpu.cpp:518-527`. The screen is updated after each instruction.
+
+## Related Documentation
+
+- [Memory System](/architecture/memory) - How the CPU accesses RAM
+- [Stack Operations](/architecture/stack) - Function call implementation
+- [Instruction Set](/instructions/overview) - Complete opcode reference

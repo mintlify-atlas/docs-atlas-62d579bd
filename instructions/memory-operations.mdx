@@ -1,0 +1,366 @@
+---
+title: Memory Operations
+description: Memory write instructions for storing data to RAM
+---
+
+## Overview
+
+Memory operations write data to the 64KB address space (0x0000-0xffff). These instructions complement the MOV instructions which handle reads. STORE instructions support multiple addressing modes for flexibility.
+
+<Note>
+Memory reads are performed using MOV instructions. See [Data Operations](/instructions/data-operations) for details.
+</Note>
+
+## Memory Map
+
+The Neodymium VM uses a flat 64KB address space:
+
+| Region | Address Range | Size | Purpose |
+|--------|---------------|------|----------|
+| General RAM | 0x0000-0x9fff | 40KB | Program code and data |
+| Screen Memory | 0xa000-0xceff | ~12KB | Video RAM for display |
+| Stack | 0xcf00-0xcfff | 256B | Stack operations |
+| Reserved | 0xd000-0xffff | 12KB | Reserved for future use |
+
+## STORE Instructions
+
+### STORE [$x,$y], $z (0x60)
+
+Store register value to memory address formed from two registers.
+
+<ParamField path="opcode" type="byte">0x60</ParamField>
+<ParamField path="$x" type="register">High byte of address</ParamField>
+<ParamField path="$y" type="register">Low byte of address</ParamField>
+<ParamField path="$z" type="register">Value to store</ParamField>
+
+**Syntax:**
+```asm
+STORE [$a,$b], $c    ; Store $c at address formed by $a:$b
+```
+
+**Implementation:**
+```cpp
+case 0x60: { // STORE [$x,$y], $z
+    uint16_t addr = bytes_to_uint16(
+        *get_next_as_register(),
+        *get_next_as_register()
+    );
+    byte* register_z = get_next_as_register();
+
+    ram.write(addr, *register_z);
+    return -1;
+}
+```
+
+**Example:**
+```asm
+MOV $a, 0xa0       ; High byte of address
+MOV $b, 0x00       ; Low byte of address
+MOV $c, 0xff       ; Value to write
+STORE [$a,$b], $c  ; Write 0xff to address 0xa000
+```
+
+**Address Calculation:**
+```
+address = ($x << 8) | $y
+```
+
+**Flags:** None modified
+
+---
+
+### STORE [#0], $x (0x61)
+
+Store register value to immediate memory address.
+
+<ParamField path="opcode" type="byte">0x61</ParamField>
+<ParamField path="[#0]" type="address">16-bit destination address (0x0000-0xffff)</ParamField>
+<ParamField path="$x" type="register">Register containing value to store</ParamField>
+
+**Syntax:**
+```asm
+STORE [0xa000], $a    ; Store $a at address 0xa000
+```
+
+**Implementation:**
+```cpp
+case 0x61: { // STORE [#0], $x
+    uint16_t addr = ram.next_16bit_immediate();
+    byte* register_x = get_next_as_register();
+
+    ram.write(addr, *register_x);
+    return -1;
+}
+```
+
+**Example:**
+```asm
+MOV $d, 42
+STORE [0x1000], $d    ; Write 42 to address 0x1000
+```
+
+**Use Case - Screen Pixel:**
+```asm
+; Set pixel at screen memory start to white
+MOV $a, 0xff
+STORE [0xa000], $a    ; Write to video RAM
+```
+
+**Flags:** None modified
+
+---
+
+### STORE [$x,$y], #0 (0x62)
+
+Store immediate value to memory address formed from two registers.
+
+<ParamField path="opcode" type="byte">0x62</ParamField>
+<ParamField path="$x" type="register">High byte of address</ParamField>
+<ParamField path="$y" type="register">Low byte of address</ParamField>
+<ParamField path="#0" type="immediate">8-bit value to store</ParamField>
+
+**Syntax:**
+```asm
+STORE [$a,$b], 0xff    ; Store immediate 0xff at address $a:$b
+```
+
+**Implementation:**
+```cpp
+case 0x62: { // STORE [$x,$y], #0
+    uint16_t addr = bytes_to_uint16(
+        *get_next_as_register(),
+        *get_next_as_register()
+    );
+    byte immediate = ram.next();
+
+    ram.write(addr, immediate);
+    return -1;
+}
+```
+
+**Example:**
+```asm
+MOV $a, 0xcf       ; Stack high byte
+MOV $b, 0x00       ; Stack low byte  
+STORE [$a,$b], 0   ; Zero out stack base
+```
+
+**Flags:** None modified
+
+---
+
+### STORE [#0], #1 (0x63)
+
+Store immediate value to immediate memory address.
+
+<ParamField path="opcode" type="byte">0x63</ParamField>
+<ParamField path="[#0]" type="address">16-bit destination address</ParamField>
+<ParamField path="#1" type="immediate">8-bit value to store</ParamField>
+
+**Syntax:**
+```asm
+STORE [0x1000], 42    ; Store immediate 42 at address 0x1000
+```
+
+**Implementation:**
+```cpp
+case 0x63: { // STORE [#0], #1
+    uint16_t addr = ram.next_16bit_immediate();
+    byte immediate = ram.next();
+
+    ram.write(addr, immediate);
+    return -1;
+}
+```
+
+**Example:**
+```asm
+STORE [0xa000], 0xff    ; Write white pixel to screen start
+STORE [0xa001], 0x00    ; Write black pixel to next position
+```
+
+**Use Case - Initialize Memory:**
+```asm
+; Clear screen memory region
+STORE [0xa000], 0
+STORE [0xa001], 0
+STORE [0xa002], 0
+; ... etc
+```
+
+**Flags:** None modified
+
+---
+
+## Instruction Summary
+
+| Instruction | Opcode | Operands | Description | Bytes |
+|-------------|--------|----------|-------------|-------|
+| STORE [$x,$y], $z | 0x60 | reg, reg, reg | Write register to register-addressed memory | 4 |
+| STORE [#0], $x | 0x61 | addr, reg | Write register to immediate address | 4 |
+| STORE [$x,$y], #0 | 0x62 | reg, reg, imm | Write immediate to register-addressed memory | 4 |
+| STORE [#0], #1 | 0x63 | addr, imm | Write immediate to immediate address | 4 |
+
+## Addressing Mode Comparison
+
+<Tabs>
+  <Tab title="Register-Register">
+    ```asm
+    ; STORE [$x,$y], $z (0x60)
+    ; Most flexible - all values in registers
+    MOV $a, 0xa0
+    MOV $b, 0x00
+    MOV $c, 0xff
+    STORE [$a,$b], $c    ; Write $c to 0xa000
+    
+    ; Useful for: Computed addresses, loops, arrays
+    ```
+  </Tab>
+  <Tab title="Immediate-Register">
+    ```asm
+    ; STORE [#0], $x (0x61)
+    ; Fixed address, dynamic value
+    MOV $a, 42
+    STORE [0x1000], $a   ; Write $a to fixed address
+    
+    ; Useful for: Writing to known memory locations
+    ```
+  </Tab>
+  <Tab title="Register-Immediate">
+    ```asm
+    ; STORE [$x,$y], #0 (0x62)
+    ; Computed address, fixed value
+    MOV $a, 0xa0
+    MOV $b, 0x00
+    STORE [$a,$b], 0xff  ; Write constant to computed address
+    
+    ; Useful for: Filling memory regions with constant
+    ```
+  </Tab>
+  <Tab title="Immediate-Immediate">
+    ```asm
+    ; STORE [#0], #1 (0x63)
+    ; Both address and value are constants
+    STORE [0xa000], 0xff ; Write constant to fixed address
+    
+    ; Useful for: Initialization, hardware registers
+    ```
+  </Tab>
+</Tabs>
+
+## Common Usage Patterns
+
+### Array Access
+
+```asm
+; Write to array[index]
+; Assume array starts at 0x2000, index in $d, value in $e
+MOV $a, 0x20       ; Array base high byte
+MOV $b, $d         ; Index (low byte)
+STORE [$a,$b], $e  ; array[index] = value
+```
+
+### Screen Pixel Writing
+
+```asm
+; Set pixel at coordinates (x, y)
+; Screen at 0xa000, 256x256 resolution
+; y in $a, x in $b, color in $c
+
+MOV $d, 0xa0       ; Screen base high
+ADD $d, $a         ; Add y offset to high byte
+STORE [$d,$b], $c  ; Write pixel
+```
+
+### Memory Fill
+
+```asm
+; Fill memory region with value
+; Start: 0x1000, Count: 256, Value: 0
+
+MOV $a, 0x10       ; Start address high
+MOV $b, 0x00       ; Start address low
+MOV $c, 0          ; Counter
+
+fill_loop:
+    STORE [$a,$b], 0    ; Write zero
+    INC $b              ; Next address
+    INC $c              ; Increment counter
+    CMP $c, 0
+    JZ [fill_loop]      ; Continue until wraparound
+```
+
+### Swap Memory Values
+
+```asm
+; Swap values at two memory locations
+; Addr1: 0x1000, Addr2: 0x2000
+
+MOV $a, [0x1000]        ; Load from addr1
+MOV $b, [0x2000]        ; Load from addr2
+STORE [0x1000], $b      ; Write addr2 value to addr1
+STORE [0x2000], $a      ; Write addr1 value to addr2
+```
+
+## Memory Access Performance
+
+<Note>
+All STORE instructions execute in a single CPU cycle. Choose the addressing mode that best fits your use case without worrying about performance differences.
+</Note>
+
+## Screen Memory Example
+
+```asm
+; Draw a horizontal line at y=10
+; Line spans x=0 to x=255 with color 0xff (white)
+
+MOV $a, 0xa0       ; Screen base (0xa000) high byte
+ADD $a, 10         ; Add y coordinate (row 10)
+MOV $b, 0          ; x = 0 (start position)
+
+draw_line:
+    STORE [$a,$b], 0xff    ; Write white pixel
+    INC $b                 ; Next x position
+    CMP $b, 0              ; Check if wrapped to 0
+    JNZ [draw_line]        ; Continue if not done
+```
+
+## Safety Considerations
+
+<Warning>
+**Stack Corruption**: Writing to stack region (0xcf00-0xcfff) can corrupt return addresses and cause crashes.
+</Warning>
+
+<Warning>
+**Screen Memory**: Writing outside screen region (0xa000-0xceff) may cause undefined behavior.
+</Warning>
+
+### Safe Memory Regions
+
+```asm
+; Safe for general use: 0x0000-0x9fff
+STORE [0x5000], $a     ; Safe
+
+; Avoid unless intentional:
+STORE [0xcf50], $a     ; Danger: Stack region
+STORE [0xd000], $a     ; Danger: Reserved
+```
+
+## Read-Modify-Write Pattern
+
+```asm
+; Increment value at memory location
+MOV $a, [0x1000]       ; Read
+INC $a                 ; Modify  
+STORE [0x1000], $a     ; Write back
+```
+
+## Source Reference
+
+Memory operations are implemented in `cpu.cpp:466-499`.
+
+## Related Instructions
+
+For reading from memory, see:
+- [MOV $x, [#0]](/instructions/data-operations#mov-x-0-0x03) - Load from immediate address
+- [MOV $x, [$y,$z]](/instructions/data-operations#mov-x-y-z-0x04) - Load from register address

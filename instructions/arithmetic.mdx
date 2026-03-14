@@ -1,0 +1,644 @@
+---
+title: Arithmetic Instructions
+description: Mathematical operations including addition, multiplication, and square root
+---
+
+## Overview
+
+Arithmetic instructions perform mathematical operations on 8-bit values. Most operations update CPU flags (zero, overflow, underflow) to indicate result status.
+
+## Addition Operations
+
+### ADD $x, #0 (0x40)
+
+Add an immediate value to a register.
+
+<ParamField path="opcode" type="byte">0x40</ParamField>
+<ParamField path="$x" type="register">Destination register (modified)</ParamField>
+<ParamField path="#0" type="immediate">8-bit value to add</ParamField>
+
+**Syntax:**
+```asm
+ADD $a, 10      ; $a = $a + 10
+```
+
+**Implementation:**
+```cpp
+case 0x40: { // ADD $x, #0
+    byte* register_x = get_next_as_register();
+    byte immediate = ram.next();
+    
+    int64_t result = (int64_t)*register_x + (int64_t)immediate;
+    update_flags_with_number(result);
+    
+    *register_x = (byte)result;
+    
+    return -1;
+}
+```
+
+**Flags Updated:**
+- **Zero**: Set if result == 0
+- **Overflow**: Set if result > 255
+- **Underflow**: Set if result < 0
+
+---
+
+### ADD $x, $y (0x41)
+
+Add two registers together.
+
+<ParamField path="opcode" type="byte">0x41</ParamField>
+<ParamField path="$x" type="register">Destination register</ParamField>
+<ParamField path="$y" type="register">Source register</ParamField>
+
+**Syntax:**
+```asm
+ADD $a, $b      ; $a = $a + $b
+```
+
+**Implementation:**
+```cpp
+case 0x41: { // ADD $x, $y
+    byte* register_x = get_next_as_register();
+    byte* register_y = get_next_as_register();
+    
+    int64_t result = (int64_t)*register_x + (int64_t)*register_y;
+    update_flags_with_number(result);
+    
+    *register_x = (byte)result;
+    
+    return -1;
+}
+```
+
+**Example:**
+```asm
+MOV $a, 200
+MOV $b, 100
+ADD $a, $b      ; $a = 44 (300 & 0xff), overflow flag set
+```
+
+---
+
+### INC $x (0x42)
+
+Increment register by 1.
+
+<ParamField path="opcode" type="byte">0x42</ParamField>
+<ParamField path="$x" type="register">Register to increment</ParamField>
+
+**Syntax:**
+```asm
+INC $a          ; $a = $a + 1
+```
+
+**Implementation:**
+```cpp
+case 0x42: { // INC $x
+    byte* register_x = get_next_as_register();
+    
+    (*register_x)++;
+    if (*register_x == 0) {
+        update_flags_with_number(256); // Wrapped around from 255
+    }
+    
+    return -1;
+}
+```
+
+<Note>
+INC sets overflow flag when incrementing 255 (wraps to 0).
+</Note>
+
+---
+
+## Subtraction Operations
+
+### SUB $x, #0 (0x43)
+
+Subtract an immediate value from a register.
+
+<ParamField path="opcode" type="byte">0x43</ParamField>
+<ParamField path="$x" type="register">Destination register</ParamField>
+<ParamField path="#0" type="immediate">Value to subtract</ParamField>
+
+**Syntax:**
+```asm
+SUB $a, 10      ; $a = $a - 10
+```
+
+**Implementation:**
+```cpp
+case 0x43: { // SUB $x, #0
+    byte* register_x = get_next_as_register();
+    byte immediate = ram.next();
+    
+    int64_t result = (int64_t)*register_x + (int64_t)immediate;
+    update_flags_with_number(result);
+    
+    *register_x = (byte)result;
+    return -1;
+}
+```
+
+**Flags Updated:**
+- **Underflow**: Set if result < 0
+- **Zero**: Set if result == 0
+
+---
+
+### SUB $x, $y (0x44)
+
+Subtract one register from another.
+
+<ParamField path="opcode" type="byte">0x44</ParamField>
+<ParamField path="$x" type="register">Destination register</ParamField>
+<ParamField path="$y" type="register">Value to subtract</ParamField>
+
+**Syntax:**
+```asm
+SUB $a, $b      ; $a = $a - $b
+```
+
+**Implementation:**
+```cpp
+case 0x44: { // SUB $x, $y
+    byte* register_x = get_next_as_register();
+    byte* register_y = get_next_as_register();
+    
+    int64_t result = (int64_t)*register_x + (int64_t)*register_y;
+    update_flags_with_number(result);
+    
+    *register_x = (byte)result;
+    return -1;
+}
+```
+
+---
+
+### DEC $x (0x45)
+
+Decrement register by 1.
+
+<ParamField path="opcode" type="byte">0x45</ParamField>
+<ParamField path="$x" type="register">Register to decrement</ParamField>
+
+**Syntax:**
+```asm
+DEC $a          ; $a = $a - 1
+```
+
+**Implementation:**
+```cpp
+case 0x45: { // DEC $x
+    byte* register_x = get_next_as_register();
+    
+    (*register_x)--;
+    if (*register_x == 255) {
+        update_flags_with_number(-1); // Wrapped around from 0
+    }
+    
+    return -1;
+}
+```
+
+<Note>
+DEC sets underflow flag when decrementing 0 (wraps to 255).
+</Note>
+
+---
+
+## Multiplication Operations
+
+### MUL $x, #0 (0x46)
+
+Multiply register by immediate value.
+
+<ParamField path="opcode" type="byte">0x46</ParamField>
+<ParamField path="$x" type="register">Destination register</ParamField>
+<ParamField path="#0" type="immediate">Multiplier</ParamField>
+
+**Syntax:**
+```asm
+MUL $a, 3       ; $a = $a * 3
+```
+
+**Implementation:**
+```cpp
+case 0x46: { // MUL $x, #0
+    byte* register_x = get_next_as_register();
+    byte immediate = ram.next();
+    
+    int64_t result = (int64_t)*register_x * (int64_t)immediate;
+    update_flags_with_number(result);
+    
+    *register_x = (byte)result;
+    return -1;
+}
+```
+
+**Example:**
+```asm
+MOV $a, 50
+MUL $a, 6       ; $a = 44 (300 & 0xff), overflow set
+```
+
+---
+
+### MUL $x, $y (0x47)
+
+Multiply two registers.
+
+<ParamField path="opcode" type="byte">0x47</ParamField>
+<ParamField path="$x" type="register">Destination register</ParamField>
+<ParamField path="$y" type="register">Multiplier register</ParamField>
+
+**Syntax:**
+```asm
+MUL $a, $b      ; $a = $a * $b
+```
+
+**Implementation:**
+```cpp
+case 0x47: { // MUL $x, $y
+    byte* register_x = get_next_as_register();
+    byte* register_y = get_next_as_register();
+    
+    int64_t result = (int64_t)*register_x * (int64_t)*register_y;
+    update_flags_with_number(result);
+    
+    *register_x = (byte)result;
+    return -1;
+}
+```
+
+---
+
+## Division Operations
+
+### DIV $x, #0 (0x48)
+
+Divide register by immediate value (rounded).
+
+<ParamField path="opcode" type="byte">0x48</ParamField>
+<ParamField path="$x" type="register">Dividend/destination</ParamField>
+<ParamField path="#0" type="immediate">Divisor</ParamField>
+
+**Syntax:**
+```asm
+DIV $a, 3       ; $a = round($a / 3)
+```
+
+**Implementation:**
+```cpp
+case 0x48: { // DIV $x, #0
+    byte* register_x = get_next_as_register();
+    byte immediate = ram.next();
+    
+    int64_t result = (int64_t)round((double)*register_x / (double)immediate);
+    update_flags_with_number(result);
+    
+    *register_x = (byte)result;
+    return -1;
+}
+```
+
+<Note>
+Division results are rounded to the nearest integer.
+</Note>
+
+---
+
+### DIV $x, $y (0x49)
+
+Divide one register by another.
+
+<ParamField path="opcode" type="byte">0x49</ParamField>
+<ParamField path="$x" type="register">Dividend/destination</ParamField>
+<ParamField path="$y" type="register">Divisor</ParamField>
+
+**Syntax:**
+```asm
+DIV $a, $b      ; $a = round($a / $b)
+```
+
+**Implementation:**
+```cpp
+case 0x49: { // DIV $x, $y
+    byte* register_x = get_next_as_register();
+    byte* register_y = get_next_as_register();
+    
+    int64_t result = (int64_t)round((double)*register_x / (double)*register_y);
+    update_flags_with_number(result);
+    
+    *register_x = (byte)result;
+    return -1;
+}
+```
+
+---
+
+## Power Operations
+
+### PWR $x, #0 (0x4a)
+
+Raise register to immediate power.
+
+<ParamField path="opcode" type="byte">0x4a</ParamField>
+<ParamField path="$x" type="register">Base value</ParamField>
+<ParamField path="#0" type="immediate">Exponent</ParamField>
+
+**Syntax:**
+```asm
+PWR $a, 3       ; $a = $a^3
+```
+
+**Implementation:**
+```cpp
+case 0x4a: { // PWR $x, #0
+    byte* register_x = get_next_as_register();
+    byte immediate = ram.next();
+    
+    if (immediate == 0 || *register_x == 0) {
+        raise(Errors::SIGABRT);
+    }
+    
+    double pow_size = (double)immediate * log((double)*register_x);
+    
+    overflow    = (pow_size > BYTE_LN);  // BYTE_LN = 5.54
+    underflow   = false;
+    zero        = false;
+    
+    double result = pow((double)*register_x, (double)immediate);
+    
+    *register_x = (byte)result;
+    return -1;
+}
+```
+
+<Warning>
+PWR raises SIGABRT if base or exponent is zero. The VM will terminate.
+</Warning>
+
+**Overflow Detection:**
+```cpp
+// Uses logarithms to detect overflow before computing
+// a^b > 255 when b*ln(a) > ln(255) ≈ 5.54
+```
+
+---
+
+### PWR $x, $y (0x4b)
+
+Raise one register to the power of another.
+
+<ParamField path="opcode" type="byte">0x4b</ParamField>
+<ParamField path="$x" type="register">Base value</ParamField>
+<ParamField path="$y" type="register">Exponent</ParamField>
+
+**Syntax:**
+```asm
+PWR $a, $b      ; $a = $a^$b
+```
+
+**Implementation:**
+```cpp
+case 0x4b: { // PWR $x, $y
+    byte* register_x = get_next_as_register();
+    byte* register_y = get_next_as_register();
+    
+    if (*register_y == 0 || *register_x == 0) {
+        raise(Errors::SIGABRT);
+    }
+    
+    double pow_size = (double)*register_y * log((double)*register_x);
+    
+    overflow    = (pow_size > BYTE_LN);
+    underflow   = false;
+    zero        = false;
+    
+    double result = pow((double)*register_x, (double)*register_y);
+    
+    *register_x = (byte)result;
+    return -1;
+}
+```
+
+---
+
+## Square Root Operations
+
+### SQRT $x (0x4c)
+
+Fast inverse square root (Quake III algorithm).
+
+<ParamField path="opcode" type="byte">0x4c</ParamField>
+<ParamField path="$x" type="register">Value to compute sqrt of</ParamField>
+
+**Syntax:**
+```asm
+SQRT $a         ; $a = sqrt($a) using fast approximation
+```
+
+**Implementation:**
+```cpp
+case 0x4c: { // SQRT $x
+    // Thanks Quake III
+    
+    byte* register_x = get_next_as_register();
+    
+    long i;
+    float x2, y;
+    
+    x2 = (float)*register_x * 0.5F;
+    y = (float)*register_x;
+    i = * (long*)&y;
+    i = 0x5f3759df - (i >> 1);
+    y = * (float*)&i;
+    y = y * (1.5F - (x2 * y * y));
+    
+    *register_x = (byte)round(1/y);
+    
+    overflow    = false;
+    underflow   = false;
+    zero        = (*register_x == 0);
+    return -1;
+}
+```
+
+<Note>
+SQRT uses the famous Quake III fast inverse square root algorithm for performance.
+</Note>
+
+---
+
+### FSQRT $x (0x4d)
+
+Standard floating-point square root.
+
+<ParamField path="opcode" type="byte">0x4d</ParamField>
+<ParamField path="$x" type="register">Value to compute sqrt of</ParamField>
+
+**Syntax:**
+```asm
+FSQRT $a        ; $a = sqrt($a) using standard library
+```
+
+**Implementation:**
+```cpp
+case 0x4d: { // FSQRT $x
+    byte* register_x = get_next_as_register();
+    
+    int64_t result = round(sqrt((double)*register_x));
+    
+    overflow    = false;
+    underflow   = false;
+    zero        = (result == 0);
+    
+    *register_x = (byte)result;
+    return -1;
+}
+```
+
+<Tabs>
+  <Tab title="SQRT vs FSQRT">
+    **SQRT (0x4c)**
+    - Uses Quake III fast approximation
+    - Faster execution
+    - Slightly less accurate
+    
+    **FSQRT (0x4d)**
+    - Uses standard C++ sqrt()
+    - Slower execution
+    - More accurate results
+  </Tab>
+</Tabs>
+
+---
+
+## Modulo Operations
+
+### MOD $x, $y (0x4e)
+
+Compute remainder of division (register).
+
+<ParamField path="opcode" type="byte">0x4e</ParamField>
+<ParamField path="$x" type="register">Dividend/destination</ParamField>
+<ParamField path="$y" type="register">Divisor</ParamField>
+
+**Syntax:**
+```asm
+MOD $a, $b      ; $a = $a % $b
+```
+
+**Implementation:**
+```cpp
+case 0x4e: { // MOD $x, $y
+    byte* register_x = get_next_as_register();
+    byte* register_y = get_next_as_register();
+
+    uint64_t result = (uint64_t)*register_x % (uint64_t)*register_y;
+    update_flags_with_number(result);
+
+    *register_x = (byte)result;
+    return -1;
+}
+```
+
+**Example:**
+```asm
+MOV $a, 17
+MOV $b, 5
+MOD $a, $b      ; $a = 2 (17 % 5)
+```
+
+---
+
+### MOD $x, #0 (0x4f)
+
+Compute remainder with immediate value.
+
+<ParamField path="opcode" type="byte">0x4f</ParamField>
+<ParamField path="$x" type="register">Dividend/destination</ParamField>
+<ParamField path="#0" type="immediate">Divisor</ParamField>
+
+**Syntax:**
+```asm
+MOD $a, 10      ; $a = $a % 10
+```
+
+**Implementation:**
+```cpp
+case 0x4f: { // MOD $x, #0
+    byte* register_x = get_next_as_register();
+    byte immediate = ram.next();
+
+    uint64_t result = (uint64_t)*register_x % (uint64_t)immediate;
+    update_flags_with_number(result);
+
+    *register_x = (byte)result;
+    return -1;
+}
+```
+
+---
+
+## Instruction Summary
+
+| Instruction | Opcode | Operation | Flags Updated |
+|-------------|--------|-----------|---------------|
+| ADD $x, #0 | 0x40 | $x = $x + #0 | Z, O, U |
+| ADD $x, $y | 0x41 | $x = $x + $y | Z, O, U |
+| INC $x | 0x42 | $x++ | O (on wrap) |
+| SUB $x, #0 | 0x43 | $x = $x - #0 | Z, O, U |
+| SUB $x, $y | 0x44 | $x = $x - $y | Z, O, U |
+| DEC $x | 0x45 | $x-- | U (on wrap) |
+| MUL $x, #0 | 0x46 | $x = $x * #0 | Z, O, U |
+| MUL $x, $y | 0x47 | $x = $x * $y | Z, O, U |
+| DIV $x, #0 | 0x48 | $x = $x / #0 | Z, O, U |
+| DIV $x, $y | 0x49 | $x = $x / $y | Z, O, U |
+| PWR $x, #0 | 0x4a | $x = $x ^ #0 | O |
+| PWR $x, $y | 0x4b | $x = $x ^ $y | O |
+| SQRT $x | 0x4c | $x = √$x (fast) | Z |
+| FSQRT $x | 0x4d | $x = √$x (accurate) | Z |
+| MOD $x, $y | 0x4e | $x = $x % $y | Z, O, U |
+| MOD $x, #0 | 0x4f | $x = $x % #0 | Z, O, U |
+
+## Usage Examples
+
+<Tabs>
+  <Tab title="Counter Loop">
+    ```asm
+    ; Count from 0 to 10
+    MOV $a, 0
+    
+    loop:
+        INC $a
+        CMP $a, 10
+        JNZ [loop]
+    ```
+  </Tab>
+  <Tab title="Average Calculation">
+    ```asm
+    ; Average of $a and $b
+    MOV $c, $a
+    ADD $c, $b      ; $c = $a + $b
+    DIV $c, 2       ; $c = ($a + $b) / 2
+    ```
+  </Tab>
+  <Tab title="Power of 2 Check">
+    ```asm
+    ; Check if $a is power of 2
+    MOV $b, $a
+    DEC $b
+    AND $a, $b
+    CMP $a, 0
+    JZ [is_power_of_2]
+    ```
+  </Tab>
+</Tabs>
+
+## Source Reference
+
+Arithmetic instructions are implemented in `cpu.cpp:236-437`.

@@ -1,97 +1,114 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Neodymium VM"
+description: "An open-source 8-bit virtual machine with CPU emulation, 64KB RAM, stack, and virtual screen"
 ---
 
-## Setting up
+<div style={{
+  background: "linear-gradient(135deg, #94cb04 0%, #545454 100%)",
+  padding: "3rem 2rem",
+  borderRadius: "8px",
+  marginBottom: "2rem",
+  color: "white"
+}}>
+  <h1 style={{fontSize: "48px", fontWeight: "700", marginBottom: "1rem", color: "white"}}>
+    Neodymium VM
+  </h1>
+  <p style={{fontSize: "18px", marginBottom: "0", color: "white", opacity: "0.95"}}>
+    An open-source 8-bit virtual machine with CPU emulation, 64KB RAM, stack, and virtual screen
+  </p>
+</div>
 
-Get your documentation site up and running in minutes.
+## Get started in minutes
 
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
+Follow these guides to set up and start running programs on Neodymium VM.
 
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install Neodymium VM on your system
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Run your first program in minutes
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
-  </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
-  </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Key features
 
-Everything you need to create world-class documentation.
+<CardGroup cols={2}>
+  <Card title="8-bit CPU" icon="microchip">
+    8 general-purpose registers with comprehensive instruction set
+  </Card>
+  <Card title="64KB RAM" icon="memory">
+    Addressable memory with memory-mapped screen
+  </Card>
+  <Card title="Hardware Stack" icon="layer-group">
+    256-byte stack with CALL/RET support for subroutines
+  </Card>
+  <Card title="Virtual Screen" icon="display">
+    16x16 pixel screen with GLFW rendering
+  </Card>
+</CardGroup>
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+## Explore the architecture
 
-## Need inspiration?
+Learn about the internal components that power Neodymium VM.
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<CardGroup cols={3}>
+  <Card title="CPU" icon="microchip" href="/architecture/cpu">
+    8-bit processor with 8 registers and flags
+  </Card>
+  <Card title="Memory" icon="database" href="/architecture/memory">
+    64KB RAM with program counter
+  </Card>
+  <Card title="Stack" icon="layer-group" href="/architecture/stack">
+    Hardware stack for function calls
+  </Card>
+  <Card title="Screen" icon="tv" href="/architecture/screen">
+    Memory-mapped virtual display
+  </Card>
+  <Card title="Instructions" icon="code" href="/instructions/overview">
+    50+ opcodes for computation
+  </Card>
+  <Card title="Reference" icon="book" href="/reference/opcodes">
+    Complete opcode reference
+  </Card>
+</CardGroup>
+
+## Developer resources
+
+<CardGroup cols={2}>
+  <Card title="Writing Programs" icon="pen-to-square" href="/development/writing-programs">
+    Learn how to write programs for Neodymium VM
+  </Card>
+  <Card title="Binary Format" icon="file-binary" href="/development/binary-format">
+    Understand the binary file structure
+  </Card>
+  <Card title="Examples" icon="code" href="/development/examples">
+    Explore example programs and use cases
+  </Card>
+  <Card title="Opcode Reference" icon="list" href="/reference/opcodes">
+    Complete instruction set reference
+  </Card>
+</CardGroup>
+
+## About Neodymium VM
+
+Neodymium VM is an 8-bit virtual machine that simulates a complete computing environment including CPU, RAM, stack, and screen. It provides a platform for experimentation, education, and simple program development with a comprehensive instruction set supporting arithmetic, logic, control flow, and memory operations.
+
+<Note>
+Neodymium VM currently supports UNIX-based operating systems (Linux, macOS). Windows support is planned for future releases.
+</Note>
+
+## System requirements
+
+<CardGroup cols={2}>
+  <Card title="Minimal requirements" icon="gauge-simple-min">
+    - 128 KB RAM
+    - 1 CPU core
+    - 8 MB storage
+  </Card>
+  <Card title="Build dependencies" icon="wrench">
+    - C++17 or higher
+    - CMake 3.31.6+
+    - GLFW 3.4+
+  </Card>
+</CardGroup>

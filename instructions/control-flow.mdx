@@ -1,0 +1,482 @@
+---
+title: Control Flow Instructions
+description: Jump and comparison instructions for program flow control
+---
+
+## Overview
+
+Control flow instructions modify the program counter (PC) to change execution order. They include unconditional jumps, comparisons that set flags, and conditional jumps based on CPU flags.
+
+## Unconditional Jumps
+
+### JMP [#0] (0x20)
+
+Jump to an immediate 16-bit address.
+
+<ParamField path="opcode" type="byte">0x20</ParamField>
+<ParamField path="[#0]" type="address">16-bit target address (0x0000-0xffff)</ParamField>
+
+**Syntax:**
+```asm
+JMP [0x1000]    ; Jump to address 0x1000
+```
+
+**Implementation:**
+```cpp
+case 0x20: { // JMP [#0]
+    uint16_t immediate = ram.next_16bit_immediate();
+    
+    ram.pc = immediate;
+    return -1;
+}
+```
+
+**Flags:** None modified
+
+---
+
+### JMP [$x,$y] (0x21)
+
+Jump to address formed from two registers.
+
+<ParamField path="opcode" type="byte">0x21</ParamField>
+<ParamField path="$x" type="register">High byte of target address</ParamField>
+<ParamField path="$y" type="register">Low byte of target address</ParamField>
+
+**Syntax:**
+```asm
+MOV $a, 0x10
+MOV $b, 0x00
+JMP [$a,$b]     ; Jump to 0x1000
+```
+
+**Implementation:**
+```cpp
+case 0x21: { // JMP [$x,$y]
+    uint16_t addr = bytes_to_uint16(
+        *(get_next_as_register()),
+        *(get_next_as_register())
+    );
+    
+    ram.pc = addr;
+    return -1;
+}
+```
+
+**Flags:** None modified
+
+---
+
+## Comparison Instructions
+
+Comparison instructions subtract values without storing the result, only updating flags.
+
+<Note>
+CMP instructions set zero, overflow, and underflow flags based on the comparison result.
+</Note>
+
+### CMP $x, #0 (0x22)
+
+Compare register with immediate value.
+
+<ParamField path="opcode" type="byte">0x22</ParamField>
+<ParamField path="$x" type="register">Register to compare</ParamField>
+<ParamField path="#0" type="immediate">Value to compare against</ParamField>
+
+**Syntax:**
+```asm
+CMP $a, 42      ; Compare $a with 42
+```
+
+**Implementation:**
+```cpp
+case 0x22: { // CMP $x, #0
+    byte* register_x = get_next_as_register();
+    byte immediate = ram.next();
+    
+    int64_t result = (int64_t)*register_x + (int64_t)immediate;
+    update_flags_with_number(result);
+    
+    return -1;
+}
+```
+
+**Flags Updated:**
+- **Zero**: Set if `$x == #0`
+- **Underflow**: Set if `$x < #0`
+- **Overflow**: Set if `$x > #0`
+
+---
+
+### CMP $x, $y (0x23)
+
+Compare two registers.
+
+<ParamField path="opcode" type="byte">0x23</ParamField>
+<ParamField path="$x" type="register">First register</ParamField>
+<ParamField path="$y" type="register">Second register</ParamField>
+
+**Syntax:**
+```asm
+CMP $a, $b      ; Compare $a with $b
+```
+
+**Implementation:**
+```cpp
+case 0x23: { // CMP $x, $y
+    byte* register_x = get_next_as_register();
+    byte* register_y = get_next_as_register();
+    
+    int64_t result = (int64_t)*register_x + (int64_t)*register_y;
+    update_flags_with_number(result);
+    
+    return -1;
+}
+```
+
+**Flags Updated:**
+- **Zero**: Set if `$x == $y`
+- **Underflow**: Set if `$x < $y`  
+- **Overflow**: Set if `$x > $y`
+
+---
+
+## Conditional Jumps - Zero Flag
+
+### JZ [#0] (0x24) - Jump if Zero
+
+Jump to immediate address if zero flag is set.
+
+<ParamField path="opcode" type="byte">0x24</ParamField>
+<ParamField path="[#0]" type="address">16-bit target address</ParamField>
+
+**Syntax:**
+```asm
+CMP $a, $b
+JZ [equal_label]    ; Jump if $a == $b
+```
+
+**Implementation:**
+```cpp
+case 0x24: { // JZ [#0]
+    uint16_t immediate = ram.next_16bit_immediate();
+    
+    if(zero) ram.pc = immediate;
+    return -1;
+}
+```
+
+---
+
+### JZ [$x,$y] (0x25)
+
+Jump to register-based address if zero flag is set.
+
+**Implementation:**
+```cpp
+case 0x25: { // JZ [$x,$y]
+    uint16_t addr = bytes_to_uint16(
+        *(get_next_as_register()),
+        *(get_next_as_register())
+    );
+    
+    if(zero) ram.pc = addr;
+    return -1;
+}
+```
+
+---
+
+### JNZ [#0] (0x26) - Jump if Not Zero
+
+Jump to immediate address if zero flag is NOT set.
+
+<ParamField path="opcode" type="byte">0x26</ParamField>
+<ParamField path="[#0]" type="address">16-bit target address</ParamField>
+
+**Syntax:**
+```asm
+CMP $a, 0
+JNZ [not_zero]    ; Jump if $a != 0
+```
+
+**Implementation:**
+```cpp
+case 0x26: { // JNZ [#0]
+    uint16_t immediate = ram.next_16bit_immediate();
+    
+    if(!zero) ram.pc = immediate;
+    return -1;
+}
+```
+
+---
+
+### JNZ [$x,$y] (0x27)
+
+Jump to register-based address if zero flag is NOT set.
+
+**Implementation:**
+```cpp
+case 0x27: { // JNZ [$x,$y]
+    uint16_t addr = bytes_to_uint16(
+        *(get_next_as_register()),
+        *(get_next_as_register())
+    );
+    
+    if(!zero) ram.pc = addr;
+    return -1;
+}
+```
+
+---
+
+## Conditional Jumps - Underflow Flag
+
+### JU [#0] (0x28) - Jump if Underflow
+
+Jump if underflow flag is set (result was negative).
+
+<ParamField path="opcode" type="byte">0x28</ParamField>
+<ParamField path="[#0]" type="address">16-bit target address</ParamField>
+
+**Syntax:**
+```asm
+CMP $a, $b
+JU [less_than]    ; Jump if $a < $b
+```
+
+**Implementation:**
+```cpp
+case 0x28: { // JU [#0]
+    uint16_t immediate = ram.next_16bit_immediate();
+    
+    if(underflow) ram.pc = immediate;
+    return -1;
+}
+```
+
+---
+
+### JU [$x,$y] (0x29)
+
+**Implementation:**
+```cpp
+case 0x29: { // JU [$x,$y]
+    uint16_t addr = bytes_to_uint16(
+        *(get_next_as_register()),
+        *(get_next_as_register())
+    );
+    
+    if(underflow) ram.pc = addr;
+    return -1;
+}
+```
+
+---
+
+### JNU [#0] (0x2a) - Jump if Not Underflow
+
+Jump if underflow flag is NOT set.
+
+<ParamField path="opcode" type="byte">0x2a</ParamField>
+<ParamField path="[#0]" type="address">16-bit target address</ParamField>
+
+**Syntax:**
+```asm
+CMP $a, $b
+JNU [greater_equal]    ; Jump if $a >= $b
+```
+
+**Implementation:**
+```cpp
+case 0x2a: { // JNU [#0]
+    uint16_t immediate = ram.next_16bit_immediate();
+    
+    if(!underflow) ram.pc = immediate;
+    return -1;
+}
+```
+
+---
+
+### JNU [$x,$y] (0x2b)
+
+**Implementation:**
+```cpp
+case 0x2b: { // JNU [$x,$y]
+    uint16_t addr = bytes_to_uint16(
+        *(get_next_as_register()),
+        *(get_next_as_register())
+    );
+    
+    if(!underflow) ram.pc = addr;
+    return -1;
+}
+```
+
+---
+
+## Conditional Jumps - Overflow Flag
+
+### JO [#0] (0x2c) - Jump if Overflow
+
+Jump if overflow flag is set (result exceeded 255).
+
+<ParamField path="opcode" type="byte">0x2c</ParamField>
+<ParamField path="[#0]" type="address">16-bit target address</ParamField>
+
+**Syntax:**
+```asm
+ADD $a, $b
+JO [overflow_handler]    ; Jump if result > 255
+```
+
+**Implementation:**
+```cpp
+case 0x2c: { // JO [#0]
+    uint16_t immediate = ram.next_16bit_immediate();
+    
+    if(overflow) ram.pc = immediate;
+    return -1;
+}
+```
+
+---
+
+### JO [$x,$y] (0x2d)
+
+**Implementation:**
+```cpp
+case 0x2d: { // JO [$x,$y]
+    uint16_t addr = bytes_to_uint16(
+        *(get_next_as_register()),
+        *(get_next_as_register())
+    );
+    
+    if(overflow) ram.pc = addr;
+    return -1;
+}
+```
+
+---
+
+### JNO [#0] (0x2e) - Jump if Not Overflow
+
+Jump if overflow flag is NOT set.
+
+<ParamField path="opcode" type="byte">0x2e</ParamField>
+<ParamField path="[#0]" type="address">16-bit target address</ParamField>
+
+**Syntax:**
+```asm
+ADD $a, $b
+JNO [no_overflow]    ; Jump if result <= 255
+```
+
+**Implementation:**
+```cpp
+case 0x2e: { // JNO [#0]
+    uint16_t immediate = ram.next_16bit_immediate();
+    
+    if(!overflow) ram.pc = immediate;
+    return -1;
+}
+```
+
+---
+
+### JNO [$x,$y] (0x2f)
+
+**Implementation:**
+```cpp
+case 0x2f: { // JNO [$x,$y]
+    uint16_t addr = bytes_to_uint16(
+        *(get_next_as_register()),
+        *(get_next_as_register())
+    );
+    
+    if(!overflow) ram.pc = addr;
+    return -1;
+}
+```
+
+---
+
+## Instruction Summary
+
+| Instruction | Opcode | Condition | Description |
+|-------------|--------|-----------|-------------|
+| JMP [#0] | 0x20 | Always | Unconditional jump (immediate) |
+| JMP [$x,$y] | 0x21 | Always | Unconditional jump (register) |
+| CMP $x, #0 | 0x22 | - | Compare register with immediate |
+| CMP $x, $y | 0x23 | - | Compare two registers |
+| JZ [#0] | 0x24 | zero == true | Jump if equal |
+| JZ [$x,$y] | 0x25 | zero == true | Jump if equal (register) |
+| JNZ [#0] | 0x26 | zero == false | Jump if not equal |
+| JNZ [$x,$y] | 0x27 | zero == false | Jump if not equal (register) |
+| JU [#0] | 0x28 | underflow == true | Jump if less than |
+| JU [$x,$y] | 0x29 | underflow == true | Jump if less than (register) |
+| JNU [#0] | 0x2a | underflow == false | Jump if greater or equal |
+| JNU [$x,$y] | 0x2b | underflow == false | Jump if greater or equal (register) |
+| JO [#0] | 0x2c | overflow == true | Jump if overflow |
+| JO [$x,$y] | 0x2d | overflow == true | Jump if overflow (register) |
+| JNO [#0] | 0x2e | overflow == false | Jump if no overflow |
+| JNO [$x,$y] | 0x2f | overflow == false | Jump if no overflow (register) |
+
+## Common Patterns
+
+<Tabs>
+  <Tab title="If-Else">
+    ```asm
+    ; if ($a == 42) goto then_branch
+    CMP $a, 42
+    JZ [then_branch]
+    
+    ; else_branch:
+    MOV $b, 0
+    JMP [end]
+    
+    ; then_branch:
+    MOV $b, 1
+    
+    ; end:
+    ```
+  </Tab>
+  <Tab title="Loop">
+    ```asm
+    ; for ($a = 10; $a > 0; $a--)
+    MOV $a, 10
+    
+    ; loop_start:
+    ; ... loop body ...
+    
+    DEC $a
+    CMP $a, 0
+    JNZ [loop_start]
+    ```
+  </Tab>
+  <Tab title="Range Check">
+    ```asm
+    ; Check if $a is in range [min, max]
+    CMP $a, 10        ; min = 10
+    JU [out_of_range] ; Jump if $a < 10
+    
+    CMP $a, 20        ; max = 20
+    JO [out_of_range] ; Jump if $a > 20
+    
+    ; in_range:
+    MOV $b, 1
+    JMP [end]
+    
+    ; out_of_range:
+    MOV $b, 0
+    
+    ; end:
+    ```
+  </Tab>
+</Tabs>
+
+## Source Reference
+
+Control flow instructions are implemented in `cpu.cpp:95-217`.

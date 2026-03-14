@@ -1,0 +1,395 @@
+---
+title: Stack Operations
+description: Stack manipulation and subroutine call instructions
+---
+
+## Overview
+
+Stack operations manage a 256-byte stack located at memory address 0xcf00-0xcfff. The stack is used for temporary data storage and subroutine calls with automatic return address management.
+
+<Note>
+The stack grows downward in memory and can hold up to 256 bytes of data.
+</Note>
+
+## Stack Memory Region
+
+```cpp
+#define STACK_ADDRESS 0xcf00
+```
+
+The stack occupies addresses **0xcf00 through 0xcfff** (256 bytes total).
+
+## Push Operations
+
+### PUSH $x (0x30)
+
+Push the value from a register onto the stack.
+
+<ParamField path="opcode" type="byte">0x30</ParamField>
+<ParamField path="$x" type="register">Register to push (0x00-0x07)</ParamField>
+
+**Syntax:**
+```asm
+PUSH $a         ; Push value in $a onto stack
+```
+
+**Implementation:**
+```cpp
+case 0x30: { // PUSH $x
+    byte* register_x = get_next_as_register();
+    
+    stack.push(*register_x);
+    return -1;
+}
+```
+
+**Example:**
+```asm
+MOV $a, 42
+PUSH $a         ; Stack now contains: [42]
+```
+
+**Flags:** None modified
+
+---
+
+### PUSH #0 (0x31)
+
+Push an immediate 8-bit value onto the stack.
+
+<ParamField path="opcode" type="byte">0x31</ParamField>
+<ParamField path="#0" type="immediate">8-bit value to push (0x00-0xff)</ParamField>
+
+**Syntax:**
+```asm
+PUSH 100        ; Push immediate value 100
+```
+
+**Implementation:**
+```cpp
+case 0x31: { // PUSH #0
+    byte immediate = ram.next();
+    
+    stack.push(immediate);
+    return -1;
+}
+```
+
+**Example:**
+```asm
+PUSH 0xff       ; Stack: [255]
+PUSH 0x00       ; Stack: [255, 0]
+```
+
+**Flags:** None modified
+
+---
+
+## Pop Operations
+
+### POP $x (0x32)
+
+Pop the top value from the stack into a register.
+
+<ParamField path="opcode" type="byte">0x32</ParamField>
+<ParamField path="$x" type="register">Destination register</ParamField>
+
+**Syntax:**
+```asm
+POP $b          ; Pop top stack value into $b
+```
+
+**Implementation:**
+```cpp
+case 0x32: { // POP $x
+    byte* register_x = get_next_as_register();
+    
+    *register_x = stack.pop();
+    return -1;
+}
+```
+
+**Example:**
+```asm
+PUSH 42         ; Stack: [42]
+PUSH 99         ; Stack: [42, 99]
+POP $a          ; $a = 99, Stack: [42]
+POP $b          ; $b = 42, Stack: []
+```
+
+**Flags:** None modified
+
+<Note>
+Stack follows Last-In-First-Out (LIFO) ordering. The most recently pushed value is popped first.
+</Note>
+
+---
+
+## Subroutine Call Operations
+
+### CALL [#0] (0x50)
+
+Call a subroutine at an immediate address, pushing return address onto stack.
+
+<ParamField path="opcode" type="byte">0x50</ParamField>
+<ParamField path="[#0]" type="address">16-bit subroutine address (0x0000-0xffff)</ParamField>
+
+**Syntax:**
+```asm
+CALL [function_addr]    ; Call subroutine
+```
+
+**Implementation:**
+```cpp
+case 0x50: { // CALL [#0]
+    uint16_t immediate = ram.next_16bit_immediate();
+    
+    stack.push_16bit(ram.pc);  // Save return address
+    
+    ram.pc = immediate;         // Jump to subroutine
+    
+    return -1;
+}
+```
+
+**Behavior:**
+1. Current program counter (PC) is pushed onto stack as a 16-bit value (2 bytes)
+2. PC is set to the target address
+3. Execution continues at the subroutine
+
+**Example:**
+```asm
+; Main program at 0x1000
+CALL [0x2000]       ; Call subroutine
+MOV $a, 1           ; This executes after RET
+
+; Subroutine at 0x2000
+; ... function code ...
+RET                  ; Returns to instruction after CALL
+```
+
+**Flags:** None modified
+
+---
+
+### CALL [$x,$y] (0x51)
+
+Call a subroutine at address formed from two registers.
+
+<ParamField path="opcode" type="byte">0x51</ParamField>
+<ParamField path="$x" type="register">High byte of address</ParamField>
+<ParamField path="$y" type="register">Low byte of address</ParamField>
+
+**Syntax:**
+```asm
+MOV $a, 0x20        ; High byte
+MOV $b, 0x00        ; Low byte
+CALL [$a,$b]        ; Call subroutine at 0x2000
+```
+
+**Implementation:**
+```cpp
+case 0x51: { // CALL [$x,$y]
+    uint16_t addr = bytes_to_uint16(
+        *get_next_as_register(),
+        *get_next_as_register()
+    );
+    
+    stack.push_16bit(ram.pc);  // Save return address
+    
+    ram.pc = addr;              // Jump to subroutine
+    
+    return -1;
+}
+```
+
+**Use Case:**
+```asm
+; Function pointer table
+MOV $a, [func_table_high]
+MOV $b, [func_table_low]
+CALL [$a,$b]        ; Indirect function call
+```
+
+**Flags:** None modified
+
+---
+
+### RET (0x52)
+
+Return from subroutine by popping return address from stack.
+
+<ParamField path="opcode" type="byte">0x52</ParamField>
+
+**Syntax:**
+```asm
+RET                 ; Return to caller
+```
+
+**Implementation:**
+```cpp
+case 0x52: { // RET
+    uint16_t addr = stack.pop_16bit();  // Restore return address
+    
+    ram.pc = addr;                       // Jump back to caller
+    
+    return -1;
+}
+```
+
+**Behavior:**
+1. Pop 16-bit return address from stack (2 bytes)
+2. Set PC to the return address
+3. Execution continues after the CALL instruction
+
+**Flags:** None modified
+
+<Warning>
+Every CALL must have a matching RET, otherwise the stack will become unbalanced and program behavior will be undefined.
+</Warning>
+
+---
+
+## Instruction Summary
+
+| Instruction | Opcode | Description | Stack Effect |
+|-------------|--------|-------------|--------------|
+| PUSH $x | 0x30 | Push register value | SP -= 1 |
+| PUSH #0 | 0x31 | Push immediate value | SP -= 1 |
+| POP $x | 0x32 | Pop to register | SP += 1 |
+| CALL [#0] | 0x50 | Call subroutine (immediate) | SP -= 2 |
+| CALL [$x,$y] | 0x51 | Call subroutine (register) | SP -= 2 |
+| RET | 0x52 | Return from subroutine | SP += 2 |
+
+## Stack Frame Layout
+
+When using CALL/RET with local variables:
+
+```
+High Memory (0xcfff)
++-------------------+
+| Local Variable N  |
+| Local Variable 1  |
++-------------------+
+| Return Addr (Low) |  ← Pushed by CALL
+| Return Addr (High)|  ← Pushed by CALL  
++-------------------+
+| Saved Register    |  ← Function prologue
++-------------------+  ← Stack Pointer
+Low Memory (0xcf00)
+```
+
+## Usage Patterns
+
+<Tabs>
+  <Tab title="Simple Function Call">
+    ```asm
+    ; Main program
+    MOV $a, 10
+    MOV $b, 20
+    CALL [add_function]
+    ; Result in $c
+    
+    ; add_function:
+    MOV $c, $a
+    ADD $c, $b
+    RET
+    ```
+  </Tab>
+  <Tab title="Save/Restore Registers">
+    ```asm
+    ; Function that preserves registers
+    ; function_start:
+    PUSH $a         ; Save registers
+    PUSH $b
+    
+    ; ... function body ...
+    MOV $a, 5
+    MOV $b, 10
+    
+    POP $b          ; Restore registers (reverse order)
+    POP $a
+    RET
+    ```
+  </Tab>
+  <Tab title="Nested Calls">
+    ```asm
+    ; Function A
+    PUSH $a
+    MOV $a, 1
+    CALL [function_b]  ; Nested call
+    POP $a
+    RET
+    
+    ; Function B
+    PUSH $b
+    MOV $b, 2
+    ; ... work ...
+    POP $b
+    RET
+    ```
+  </Tab>
+  <Tab title="Parameter Passing">
+    ```asm
+    ; Pass parameters via stack
+    PUSH 10         ; Parameter 2
+    PUSH 5          ; Parameter 1
+    CALL [function]
+    
+    ; function:
+    POP $a          ; Get param 1
+    POP $b          ; Get param 2
+    ADD $a, $b      ; Use parameters
+    PUSH $a         ; Return value
+    RET
+    ```
+  </Tab>
+</Tabs>
+
+## Common Pitfalls
+
+<Accordion title="Stack Overflow">
+Pushing more than 256 bytes will overflow the stack into adjacent memory regions:
+
+```asm
+; Dangerous: Infinite recursion
+recursive_function:
+    CALL [recursive_function]  ; Never returns!
+    RET
+```
+</Accordion>
+
+<Accordion title="Unbalanced Stack">
+Mismatched PUSH/POP operations corrupt return addresses:
+
+```asm
+; Bug: Extra PUSH without POP
+function:
+    PUSH $a
+    PUSH $b
+    POP $a       ; Missing POP for $b!
+    RET          ; Returns to wrong address
+```
+</Accordion>
+
+<Accordion title="Return Without Call">
+Executing RET without a prior CALL:
+
+```asm
+; Bug: RET without CALL
+MOV $a, 1
+RET              ; Pops garbage from stack!
+```
+</Accordion>
+
+## Best Practices
+
+1. **Always balance PUSH/POP**: Every PUSH should have a matching POP
+2. **Save/restore registers**: Preserve caller's register state
+3. **Document stack usage**: Comment how many bytes a function uses
+4. **Check stack depth**: Avoid deep recursion (stack is only 256 bytes)
+5. **Use stack for temporaries**: When out of registers, use PUSH/POP
+
+## Source Reference
+
+Stack and subroutine instructions are implemented in `cpu.cpp:218-465`.

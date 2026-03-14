@@ -1,0 +1,294 @@
+---
+title: 'Memory Architecture'
+description: 'Understanding Neodymium VM memory management and address space'
+---
+
+## Overview
+
+Neodymium VM provides a flat 64KB address space accessible through 16-bit addresses. The RAM module manages memory access, the program counter, and provides methods for reading and writing data.
+
+## Address Space
+
+The entire memory range spans from `0x0000` to `0xFFFF` (65,536 bytes):
+
+```cpp
+RAM::RAM () : pc(0) 
+{
+    memory = new byte[0x10000](); // 0x0000 - 0xffff
+};
+```
+
+From `src/modules/ram.cpp:5-9`, memory is allocated as a contiguous array and zero-initialized.
+
+## Memory Map
+
+<Note>
+**Neodymium VM Memory Layout**
+
+| Range | Size | Purpose |
+|-------|------|----------|
+| `0x0000 - 0x9FFF` | 40,960 bytes | Program code and general data |
+| `0xA000 - 0xA2FF` | 768 bytes | Screen framebuffer (16x16 RGB) |
+| `0xA300 - 0xCEFF` | 9,984 bytes | Available for program use |
+| `0xCF00 - 0xCFFF` | 256 bytes | Stack region |
+</Note>
+
+## RAM Structure
+
+The RAM struct is defined in `src/modules/ram.h:4-15`:
+
+```cpp
+struct RAM {
+    bytes memory;
+    uint16_t pc;
+    
+    RAM();
+    ~RAM();
+    byte current();
+    byte next();
+    byte get_from_address(uint16_t addr);
+    uint16_t next_16bit_immediate();
+    int write(uint16_t address, byte data);
+};
+```
+
+### Member Variables
+
+<ParamField path="memory" type="bytes">
+Pointer to the 64KB memory array
+</ParamField>
+
+<ParamField path="pc" type="uint16_t">
+Program counter - tracks the current instruction address
+</ParamField>
+
+## Program Counter (PC)
+
+The program counter is a 16-bit register that points to the next instruction to execute. It's initialized to `0x0000` and automatically incremented as instructions are fetched:
+
+```cpp
+RAM::RAM () : pc(0) 
+{
+    memory = new byte[0x10000]();
+};
+```
+
+### PC Manipulation
+
+Jump instructions directly modify the PC:
+
+```cpp
+case 0x20: { // JMP [#0]
+    uint16_t immediate = ram.next_16bit_immediate();
+    ram.pc = immediate;
+    return -1;
+}
+```
+
+From the CPU implementation (`src/modules/cpu.cpp:95-100`), jumps set the PC to a new address.
+
+## Memory Access Methods
+
+### Reading Current Byte
+
+```cpp
+byte RAM::current() 
+{
+    return memory[pc];
+};
+```
+
+From `src/modules/ram.cpp:16-19`. Returns the byte at the current PC without incrementing.
+
+### Reading and Advancing
+
+```cpp
+byte RAM::next() 
+{
+    byte result = memory[pc];
+    pc++;
+    return result;
+}
+```
+
+From `src/modules/ram.cpp:21-26`. Fetches the current byte and increments the PC. This is the primary method for instruction fetching.
+
+### Reading from Address
+
+```cpp
+byte RAM::get_from_address(uint16_t addr) 
+{
+    return memory[addr];
+}
+```
+
+From `src/modules/ram.cpp:28-31`. Reads a byte from any address without affecting the PC.
+
+### Reading 16-bit Immediates
+
+```cpp
+uint16_t RAM::next_16bit_immediate() 
+{
+    uint16_t result = bytes_to_uint16(next(), next());
+    return result;
+}
+```
+
+From `src/modules/ram.cpp:33-37`. Reads two consecutive bytes and combines them into a 16-bit value. Uses little-endian byte order (first byte is low, second is high).
+
+<Warning>
+The `next_16bit_immediate()` method calls `next()` twice, incrementing the PC by 2. Byte order matters when constructing addresses.
+</Warning>
+
+### Writing to Memory
+
+```cpp
+int RAM::write(uint16_t address, byte data) 
+{
+    memory[address] = data;
+    if (memory[address] != data) return 1;
+    return 0;
+};
+```
+
+From `src/modules/ram.cpp:39-44`. Writes a byte to any address and verifies the write succeeded.
+
+Return values:
+- `0`: Write successful
+- `1`: Write failed (extremely rare, indicates hardware issue)
+
+## Memory Access Patterns
+
+### Direct Addressing
+
+Load from a 16-bit immediate address:
+
+```cpp
+case 0x03: { // MOV $x, [#0]
+    byte* register_x = get_next_as_register();
+    uint16_t immediate = ram.next_16bit_immediate();
+    
+    *register_x = ram.get_from_address(immediate);
+    return -1;
+}
+```
+
+### Indirect Addressing
+
+Load from an address stored in two registers:
+
+```cpp
+case 0x04: { // MOV $x, [$y, $z]
+    byte* register_x = get_next_as_register();
+    byte* register_y = get_next_as_register();
+    byte* register_z = get_next_as_register();
+    
+    *register_x = ram.get_from_address(
+        bytes_to_uint16(*register_y, *register_z)
+    );
+    return -1;
+}
+```
+
+From `src/modules/cpu.cpp:65-74`. Register Y holds the high byte, register Z holds the low byte.
+
+## Memory-Mapped I/O
+
+Special memory regions are mapped to hardware components:
+
+### Stack Region (0xCF00-0xCFFF)
+
+The stack is initialized with a pointer to this region:
+
+```cpp
+CPU::CPU()
+: ram(RAM()), 
+  stack(Stack(&(ram.memory[STACK_ADDRESS]))),
+  // ...
+{
+    // ...
+}
+```
+
+Where `STACK_ADDRESS` is defined as `0xcf00` in `src/modules/cpu.cpp:10`.
+
+### Screen Framebuffer (0xA000)
+
+The screen receives a pointer to its framebuffer location:
+
+```cpp
+CPU::CPU()
+: ram(RAM()), 
+  // ...
+  screen(Screen(&(ram.memory[SCREEN_ADDRESS])))
+{
+    // ...
+}
+```
+
+Where `SCREEN_ADDRESS` is defined as `0xa000` in `src/modules/cpu.cpp:11`.
+
+<Note>
+Writing to memory-mapped regions (stack or screen) directly affects those components. There's no protection or isolation between regions.
+</Note>
+
+## Memory Initialization
+
+All memory is zero-initialized when the VM starts:
+
+```cpp
+memory = new byte[0x10000]();
+```
+
+The trailing `()` in the allocation ensures all bytes are set to zero.
+
+## Memory Deallocation
+
+The destructor properly frees memory:
+
+```cpp
+RAM::~RAM () 
+{
+    delete[] memory;
+};
+```
+
+From `src/modules/ram.cpp:11-14`.
+
+## Byte Order (Endianness)
+
+Neodymium VM uses **little-endian** byte order for 16-bit values. When two bytes form an address:
+
+- **First byte**: Low byte (bits 0-7)
+- **Second byte**: High byte (bits 8-15)
+
+This is handled by the `bytes_to_uint16()` utility function referenced throughout the CPU code.
+
+## Performance Considerations
+
+### No Memory Protection
+
+There are no bounds checks in the `get_from_address()` or `write()` methods. Accessing memory outside `0x0000-0xFFFF` causes undefined behavior.
+
+<Warning>
+Programs can corrupt any memory region, including:
+- Their own code
+- The stack
+- The screen framebuffer
+
+Careful address management is essential.
+</Warning>
+
+### No Cache or Virtual Memory
+
+Memory access is direct and immediate:
+- All reads/writes complete in one operation
+- No caching layer
+- No virtual memory or paging
+- Deterministic access times
+
+## Related Documentation
+
+- [CPU Architecture](/architecture/cpu) - How the CPU uses memory
+- [Stack Operations](/architecture/stack) - Stack memory region details
+- [Screen Display](/architecture/screen) - Screen framebuffer layout

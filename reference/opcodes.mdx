@@ -1,0 +1,234 @@
+---
+title: Opcode Reference
+description: Complete reference of all Neodymium VM opcodes
+---
+
+Complete reference for all opcodes in the Neodymium VM instruction set. Opcodes are organized by functional category for easy lookup.
+
+## Notation
+
+- `$x`, `$y`, `$z` - Any register (`$a` through `$h`)
+- `#0`, `#1` - Immediate value (unsigned 8-bit)
+- `[addr]` - Memory address (16-bit)
+- `[$x,$y]` - Memory address formed from two registers (high byte, low byte)
+
+## Instruction Categories
+
+<Accordion title="Data Movement (0x00-0x0F)">
+
+| Opcode | Mnemonic | Operands | Description |
+|--------|----------|----------|-------------|
+| `0x00` | `NOP` | - | No operation |
+| `0x01` | `MOV` | `$x, $y` | Copy value from `$y` to `$x` |
+| `0x02` | `MOV` | `$x, #0` | Load immediate value into `$x` |
+| `0x03` | `MOV` | `$x, [#0]` | Load value from memory address into `$x` |
+| `0x04` | `MOV` | `$x, [$y,$z]` | Load value from address formed by `$y` (high) and `$z` (low) into `$x` |
+
+### Examples
+
+```asm
+MOV $a, $b          ; Copy $b to $a
+MOV $a, 0x42        ; Load 0x42 into $a
+MOV $a, [0xA000]    ; Load value from address 0xA000
+MOV $a, [$b,$c]     ; Load from address formed by $b:$c
+```
+
+</Accordion>
+
+<Accordion title="Bitwise Operations (0x10-0x1F)">
+
+| Opcode | Mnemonic | Operands | Description |
+|--------|----------|----------|-------------|
+| `0x10` | `NOT` | `$x` | Bitwise NOT of `$x` (ones' complement) |
+| `0x11` | `AND` | `$x, $y` | Bitwise AND `$x` with `$y`, store result in `$x` |
+| `0x12` | `AND` | `$x, #0` | Bitwise AND `$x` with immediate value |
+
+### Examples
+
+```asm
+NOT $a              ; Invert all bits in $a
+AND $a, $b          ; $a = $a & $b
+AND $a, 0x0F        ; Mask lower 4 bits
+```
+
+</Accordion>
+
+<Accordion title="Control Flow (0x20-0x2F)">
+
+| Opcode | Mnemonic | Operands | Description |
+|--------|----------|----------|-------------|
+| `0x20` | `JMP` | `[#0]` | Unconditional jump to immediate address |
+| `0x21` | `JMP` | `[$x,$y]` | Unconditional jump to address in registers |
+| `0x22` | `CMP` | `$x, #0` | Compare `$x` with immediate (sets flags) |
+| `0x23` | `CMP` | `$x, $y` | Compare `$x` with `$y` (sets flags) |
+| `0x24` | `JZ` | `[#0]` | Jump if zero flag is set |
+| `0x25` | `JZ` | `[$x,$y]` | Jump if zero flag is set (register address) |
+| `0x26` | `JNZ` | `[#0]` | Jump if zero flag is not set |
+| `0x27` | `JNZ` | `[$x,$y]` | Jump if zero flag is not set (register address) |
+| `0x28` | `JU` | `[#0]` | Jump if underflow flag is set |
+| `0x29` | `JU` | `[$x,$y]` | Jump if underflow flag is set (register address) |
+| `0x2A` | `JNU` | `[#0]` | Jump if underflow flag is not set |
+| `0x2B` | `JNU` | `[$x,$y]` | Jump if underflow flag is not set (register address) |
+| `0x2C` | `JO` | `[#0]` | Jump if overflow flag is set |
+| `0x2D` | `JO` | `[$x,$y]` | Jump if overflow flag is set (register address) |
+| `0x2E` | `JNO` | `[#0]` | Jump if overflow flag is not set |
+| `0x2F` | `JNO` | `[$x,$y]` | Jump if overflow flag is not set (register address) |
+
+### Examples
+
+```asm
+JMP [0x0100]        ; Jump to address 0x0100
+CMP $a, 0x00        ; Compare $a with 0
+JZ [0x0200]         ; Jump to 0x0200 if $a was zero
+JNZ [0x0300]        ; Jump to 0x0300 if $a was not zero
+```
+
+<Note>
+The `CMP` instruction performs subtraction (`$x - operand`) but does not store the result, only updating the flags. Use conditional jumps after `CMP` to make decisions.
+</Note>
+
+</Accordion>
+
+<Accordion title="Stack Operations (0x30-0x3F)">
+
+| Opcode | Mnemonic | Operands | Description |
+|--------|----------|----------|-------------|
+| `0x30` | `PUSH` | `$x` | Push register value onto stack |
+| `0x31` | `PUSH` | `#0` | Push immediate value onto stack |
+| `0x32` | `POP` | `$x` | Pop value from stack into register |
+
+### Examples
+
+```asm
+PUSH $a             ; Save $a on stack
+PUSH 0x42           ; Push immediate value
+POP $b              ; Restore to $b
+```
+
+<Note>
+The stack grows downward from address `0xCFFF` to `0xCF00`. It has a capacity of 256 bytes. Stack overflow will cause undefined behavior.
+</Note>
+
+</Accordion>
+
+<Accordion title="Arithmetic Operations (0x40-0x4F)">
+
+| Opcode | Mnemonic | Operands | Description |
+|--------|----------|----------|-------------|
+| `0x40` | `ADD` | `$x, #0` | Add immediate value to `$x` |
+| `0x41` | `ADD` | `$x, $y` | Add `$y` to `$x` |
+| `0x42` | `INC` | `$x` | Increment `$x` by 1 |
+| `0x43` | `SUB` | `$x, #0` | Subtract immediate value from `$x` |
+| `0x44` | `SUB` | `$x, $y` | Subtract `$y` from `$x` |
+| `0x45` | `DEC` | `$x` | Decrement `$x` by 1 |
+| `0x46` | `MUL` | `$x, #0` | Multiply `$x` by immediate value |
+| `0x47` | `MUL` | `$x, $y` | Multiply `$x` by `$y` |
+| `0x48` | `DIV` | `$x, #0` | Divide `$x` by immediate value (rounded) |
+| `0x49` | `DIV` | `$x, $y` | Divide `$x` by `$y` (rounded) |
+| `0x4A` | `PWR` | `$x, #0` | Raise `$x` to power of immediate |
+| `0x4B` | `PWR` | `$x, $y` | Raise `$x` to power of `$y` |
+| `0x4C` | `SQRT` | `$x` | Fast inverse square root (Quake III algorithm) |
+| `0x4D` | `FSQRT` | `$x` | Floating-point square root |
+| `0x4E` | `MOD` | `$x, $y` | Modulo: `$x` mod `$y` |
+| `0x4F` | `MOD` | `$x, #0` | Modulo: `$x` mod immediate |
+
+### Examples
+
+```asm
+ADD $a, 0x10        ; $a = $a + 16
+ADD $a, $b          ; $a = $a + $b
+INC $a              ; $a++
+MUL $a, 0x02        ; $a = $a * 2
+DIV $a, $b          ; $a = $a / $b
+MOD $a, 0x10        ; $a = $a % 16
+```
+
+<Note>
+All arithmetic operations update the CPU flags (zero, overflow, underflow) based on the result. Division is rounded to the nearest integer.
+</Note>
+
+<Warning>
+The `PWR` instruction will abort the program if either the base or exponent is zero, as this causes undefined behavior in the underlying math library.
+</Warning>
+
+</Accordion>
+
+<Accordion title="Function Calls (0x50-0x5F)">
+
+| Opcode | Mnemonic | Operands | Description |
+|--------|----------|----------|-------------|
+| `0x50` | `CALL` | `[#0]` | Call subroutine at immediate address |
+| `0x51` | `CALL` | `[$x,$y]` | Call subroutine at address in registers |
+| `0x52` | `RET` | - | Return from subroutine |
+
+### Examples
+
+```asm
+CALL [0x1000]       ; Call function at 0x1000
+CALL [$a,$b]        ; Call function at address in $a:$b
+RET                 ; Return to caller
+```
+
+<Note>
+`CALL` pushes the return address (16-bit) onto the stack before jumping. `RET` pops the return address and jumps to it.
+</Note>
+
+</Accordion>
+
+<Accordion title="Memory Store (0x60-0x6F)">
+
+| Opcode | Mnemonic | Operands | Description |
+|--------|----------|----------|-------------|
+| `0x60` | `STORE` | `[$x,$y], $z` | Store `$z` at address formed by `$x` (high) and `$y` (low) |
+| `0x61` | `STORE` | `[#0], $x` | Store `$x` at immediate address |
+| `0x62` | `STORE` | `[$x,$y], #0` | Store immediate at address in registers |
+| `0x63` | `STORE` | `[#0], #1` | Store immediate at immediate address |
+
+### Examples
+
+```asm
+STORE [0xA000], $a  ; Write $a to address 0xA000
+STORE [$b,$c], $a   ; Write $a to address $b:$c
+STORE [0xA000], 0xFF; Write 0xFF to address 0xA000
+```
+
+</Accordion>
+
+<Accordion title="System Control (0xFD-0xFF)">
+
+| Opcode | Mnemonic | Operands | Description |
+|--------|----------|----------|-------------|
+| `0xFD` | `HALT` | `$x` | Halt execution with exit code from register |
+| `0xFE` | `HALT` | `#0` | Halt execution with immediate exit code |
+| `0xFF` | `HALT` | - | Halt execution with exit code 0 |
+
+### Examples
+
+```asm
+HALT                ; Exit with code 0 (success)
+HALT 0x01           ; Exit with code 1 (error)
+HALT $a             ; Exit with code from $a
+```
+
+</Accordion>
+
+## Quick Reference Table
+
+All opcodes in hexadecimal order:
+
+| Opcode | Instruction | Opcode | Instruction | Opcode | Instruction | Opcode | Instruction |
+|--------|------------|--------|-------------|--------|-------------|--------|-------------|
+| `0x00` | NOP | `0x01` | MOV $x,$y | `0x02` | MOV $x,#0 | `0x03` | MOV $x,[#0] |
+| `0x04` | MOV $x,[$y,$z] | `0x10` | NOT $x | `0x11` | AND $x,$y | `0x12` | AND $x,#0 |
+| `0x20` | JMP [#0] | `0x21` | JMP [$x,$y] | `0x22` | CMP $x,#0 | `0x23` | CMP $x,$y |
+| `0x24` | JZ [#0] | `0x25` | JZ [$x,$y] | `0x26` | JNZ [#0] | `0x27` | JNZ [$x,$y] |
+| `0x28` | JU [#0] | `0x29` | JU [$x,$y] | `0x2A` | JNU [#0] | `0x2B` | JNU [$x,$y] |
+| `0x2C` | JO [#0] | `0x2D` | JO [$x,$y] | `0x2E` | JNO [#0] | `0x2F` | JNO [$x,$y] |
+| `0x30` | PUSH $x | `0x31` | PUSH #0 | `0x32` | POP $x | `0x40` | ADD $x,#0 |
+| `0x41` | ADD $x,$y | `0x42` | INC $x | `0x43` | SUB $x,#0 | `0x44` | SUB $x,$y |
+| `0x45` | DEC $x | `0x46` | MUL $x,#0 | `0x47` | MUL $x,$y | `0x48` | DIV $x,#0 |
+| `0x49` | DIV $x,$y | `0x4A` | PWR $x,#0 | `0x4B` | PWR $x,$y | `0x4C` | SQRT $x |
+| `0x4D` | FSQRT $x | `0x4E` | MOD $x,$y | `0x4F` | MOD $x,#0 | `0x50` | CALL [#0] |
+| `0x51` | CALL [$x,$y] | `0x52` | RET | `0x60` | STORE [$x,$y],$z | `0x61` | STORE [#0],$x |
+| `0x62` | STORE [$x,$y],#0 | `0x63` | STORE [#0],#1 | `0xFD` | HALT $x | `0xFE` | HALT #0 |
+| `0xFF` | HALT | | | | | | |

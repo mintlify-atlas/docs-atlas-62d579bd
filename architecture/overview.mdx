@@ -1,0 +1,140 @@
+---
+title: 'Architecture Overview'
+description: 'Understand the system architecture of Neodymium VM'
+---
+
+## System Architecture
+
+Neodymium VM is a compact virtual machine designed with a straightforward architecture consisting of four primary components that work together to execute bytecode programs.
+
+### Core Components
+
+The VM architecture is built around these interconnected modules:
+
+<CardGroup cols={2}>
+  <Card title="CPU" icon="microchip" href="/architecture/cpu">
+    8-bit processor with 8 general-purpose registers and flag-based control flow
+  </Card>
+  <Card title="Memory (RAM)" icon="memory" href="/architecture/memory">
+    64KB addressable memory space with program counter management
+  </Card>
+  <Card title="Stack" icon="layer-group" href="/architecture/stack">
+    256-byte dedicated stack region for function calls and temporary storage
+  </Card>
+  <Card title="Screen" icon="desktop" href="/architecture/screen">
+    16x16 pixel memory-mapped display rendered via GLFW
+  </Card>
+</CardGroup>
+
+## Component Relationships
+
+The CPU struct serves as the central coordinator, containing instances of all other components:
+
+```cpp
+struct CPU
+{
+    private:
+    byte ALWAYS_ZERO;
+    bytes registers;
+    bool zero;
+    bool underflow;
+    bool overflow;
+
+    public:
+    RAM ram;
+    Stack stack;
+    Screen screen;
+
+    int tick();
+    int run();
+};
+```
+
+As shown in `src/modules/cpu.h:7-30`, the CPU owns and manages the RAM, Stack, and Screen components.
+
+## Data Flow
+
+### Execution Cycle
+
+1. **Fetch**: CPU reads the next instruction from RAM at the current program counter (PC)
+2. **Decode**: Opcode is interpreted in the `tick()` method's switch statement
+3. **Execute**: Instruction manipulates registers, memory, stack, or control flow
+4. **Update**: Flags (zero, underflow, overflow) are updated based on operation results
+5. **Render**: Screen framebuffer is refreshed on each tick
+
+### Memory-Mapped I/O
+
+The VM uses memory-mapped I/O for special-purpose regions:
+
+<Note>
+**Memory Map**
+- `0x0000-0x9FFF`: General program and data storage
+- `0xA000-0xA2FF`: Screen framebuffer (768 bytes for 16x16 RGB pixels)
+- `0xCF00-0xCFFF`: Stack region (256 bytes)
+</Note>
+
+## Initialization
+
+The CPU initializes all components in its constructor, as seen in `src/modules/cpu.cpp:33-37`:
+
+```cpp
+CPU::CPU()
+: ram(RAM()), 
+  stack(Stack(&(ram.memory[STACK_ADDRESS]))), 
+  screen(Screen(&(ram.memory[SCREEN_ADDRESS]))), 
+  zero(false), underflow(false), overflow(false) 
+{
+    registers = new byte[REGISTERS]();
+}
+```
+
+Key initialization details:
+- **Stack** receives a pointer to `0xCF00` in RAM
+- **Screen** receives a pointer to `0xA000` in RAM
+- All 8 registers are zero-initialized
+- All flags start in false state
+
+## Execution Model
+
+The main execution loop is implemented in the `run()` method (`src/modules/cpu.cpp:518-527`):
+
+```cpp
+int CPU::run() {
+    while (true) {
+        int res = tick();
+        if (res != -1) {
+            return res;
+        }
+
+        screen.tick();
+    }
+}
+```
+
+This loop:
+1. Executes one instruction via `tick()`
+2. Checks if a HALT instruction was encountered (returns non-`-1` value)
+3. Updates the screen display
+4. Repeats until program terminates
+
+<Warning>
+The screen updates on **every** CPU tick, which ties rendering directly to instruction execution. Programs must manage their own timing.
+</Warning>
+
+## Design Philosophy
+
+Neodymium VM follows these design principles:
+
+- **Simplicity**: 8-bit architecture with minimal complexity
+- **Integration**: All components share the same memory space
+- **Transparency**: Memory-mapped I/O makes hardware access explicit
+- **Determinism**: No interrupts or asynchronous operations
+
+## Next Steps
+
+Explore each component in detail:
+
+- [CPU Architecture](/architecture/cpu) - Registers, flags, and instruction execution
+- [Memory System](/architecture/memory) - Address space and memory operations
+- [Stack Operations](/architecture/stack) - Function calls and data storage
+- [Screen Display](/architecture/screen) - Graphics rendering and framebuffer
